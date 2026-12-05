@@ -117,6 +117,9 @@ input, select { min-width: 0; width: 100%; min-height: 37px; padding: 8px 10px; 
 .form-error:empty { display: none; }
 .client-panel { max-width: 760px; }
 .client-panel + .client-panel { margin-top: 16px; }
+.billing-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.billing-topup { display: inline-flex; align-items: center; min-height: 37px; padding: 6px 13px; border: 1px solid var(--line); border-radius: 5px; background: var(--white); color: var(--accent); text-decoration: none; white-space: nowrap; }
+.billing-topup:hover { border-color: var(--accent); background: var(--tint); }
 .billing-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
 .billing-metrics > div { min-width: 0; padding: 10px 12px; background: var(--paper); border-radius: 6px; }
 .billing-metrics dt { color: var(--muted); font-size: 13px; }

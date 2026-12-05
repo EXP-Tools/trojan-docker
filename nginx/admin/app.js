@@ -16,6 +16,8 @@ const createClient = clientForm.querySelector('button');
 const sponsorButtons = [...document.querySelectorAll('[data-sponsor]')];
 const billingForm = byId('billing-form');
 const billingKey = byId('billing-key');
+const billingProvider = byId('billing-provider');
+const billingTopup = byId('billing-topup');
 const billingMoney = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'USD' });
 let csrf = '';
 let state = null;
@@ -584,7 +586,7 @@ async function loadBilling(mode = 'status') {
   byId('billing-save').disabled = true;
   byId('billing-refresh').disabled = true;
   byId('billing-error').textContent = '';
-  const path = `billing/${byId('billing-provider').value}`;
+  const path = `billing/${billingProvider.value}`;
   try {
     const result = mode === 'save' ? await api(path, 'POST', { api_key: billingKey.value.trim() })
       : mode === 'refresh' ? await api(`${path}/refresh`, 'POST') : await api(path);
@@ -615,6 +617,14 @@ billingForm.addEventListener('submit', event => {
   event.preventDefault();
   loadBilling('save');
 });
+function updateBillingTopup() {
+  const url = billingProvider.selectedOptions[0]?.dataset.billingUrl;
+  if (url) billingTopup.href = url;
+  else billingTopup.removeAttribute('href');
+  billingTopup.hidden = !url;
+}
+billingProvider.addEventListener('change', updateBillingTopup);
+updateBillingTopup();
 byId('billing-refresh').addEventListener('click', () => loadBilling('refresh'));
 byId('client-copy').addEventListener('click', () => copyField(byId('client-link'), '链接'));
 byId('client-json-copy').addEventListener('click', () => copyField(byId('client-json'), '配置'));

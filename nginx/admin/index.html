@@ -172,7 +172,10 @@
         <section class="panel client-panel" aria-labelledby="billing-provider-title">
           <div class="section-title">
             <h2 id="billing-provider-title">账单概况</h2>
-            <button id="billing-refresh" type="button" disabled>刷新余额</button>
+            <div class="billing-actions">
+              <a id="billing-topup" class="billing-topup" target="_blank" rel="noopener noreferrer" hidden>充值</a>
+              <button id="billing-refresh" type="button" disabled>刷新余额</button>
+            </div>
           </div>
           <dl class="billing-metrics">
             <div><dt id="billing-balance-label">可用额度</dt><dd class="mono" id="billing-balance">—</dd></div>
@@ -187,7 +190,9 @@
           <form id="billing-form" class="billing-form" autocomplete="off">
             <div class="billing-field">
               <label for="billing-provider">平台</label>
-              <select id="billing-provider" name="provider"><option value="vultr">Vultr</option></select>
+              <select id="billing-provider" name="provider">
+                <option value="vultr" data-billing-url="https://console.vultr.com/billing/">Vultr</option>
+              </select>
             </div>
             <div class="billing-field">
               <label for="billing-key">API Key</label>
