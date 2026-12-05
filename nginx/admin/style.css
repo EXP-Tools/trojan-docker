@@ -56,7 +56,7 @@ button.danger { color: var(--danger); }
 :focus-visible { outline: 3px solid #987991; outline-offset: 3px; }
 .panel { padding: 19px 22px; min-width: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--white); box-shadow: 0 10px 32px #30243109; }
 .storage, .connection-history { margin-top: 14px; }
-.resource-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+.resource-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
 .resource-metric { min-width: 0; padding: 10px 12px; background: var(--paper); border-radius: 6px; }
 .resource-metric strong { display: block; font-size: clamp(17px, 2.5vw, 25px); }
 .resource-metric meter { display: block; width: 100%; height: 10px; margin: 3px 0 4px; }
@@ -157,6 +157,8 @@ input, select { min-width: 0; width: 100%; min-height: 37px; padding: 8px 10px; 
   .client-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 @media (max-width: 485px) {
+  .resource-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .resource-metric:last-child { grid-column: 1 / -1; }
   .domain-probe label { flex-basis: 100%; }
   .domain-probe input { flex: 1 1 120px; }
   .probe-list li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
