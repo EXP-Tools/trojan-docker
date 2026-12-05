@@ -6,9 +6,16 @@
 
 演示页预填 `admin / 123456`，可体验流量统计、会话封禁、证书续签、连通性测试和客户端配置。操作只修改当前浏览器标签页里的示例数据，可随时点「重置演示」。实际部署的管理账号和代理密码在配置服务器时各自设置。
 
-## 海伦的秘密花园
+## 海伦的名字由来
 
-登录页取名「海伦的秘密花园」。「海伦」取自希腊神话中的特洛伊的海伦（Helen of Troy）。她以美貌闻名，故事与特洛伊战争相连。Trojan 意为「特洛伊的」或「特洛伊人」，名字也就呼应了项目所用的 Trojan 协议。[Getty 图像志中的海伦](https://www.getty.edu/cona/CONAIconographyRecord.aspx?iconid=901001020)
+为了伪装 8443 页面， web 站点取名「海伦」。
+
+「海伦」取自希腊神话中的特洛伊的海伦（Helen of Troy）。她以美貌闻名，故事与特洛伊战争相连。
+
+Trojan 意为「特洛伊」，名字也就呼应了项目所用的 Trojan 协议。
+
+> [Getty 图像志中的海伦](https://www.getty.edu/cona/CONAIconographyRecord.aspx?iconid=901001020)
+
 
 ## 新服务器部署
 
