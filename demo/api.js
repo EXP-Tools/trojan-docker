@@ -3,6 +3,8 @@ const address = 'demo.example';
 const sessionToken = 'local-demo';
 const day = 86400;
 const now = () => Math.floor(Date.now() / 1000);
+const sampleResources = { cpu_percent: 14.3, disk: { used_bytes: 3 * 1024 ** 3, total_bytes: 10 * 1024 ** 3, percent: 30 } };
+const sampleUsers = () => [{ id: 'default', name: '示例用户', frozen: false }];
 const siteResults = [
   ['Google', 204, 142], ['GitHub', 200, 286], ['ChatGPT', 200, 318], ['Claude', 403, 110],
   ['Instagram', 200, 242], ['YouTube', 200, 197], ['Netflix', 200, 253],
@@ -27,6 +29,7 @@ function samples() {
       up: 42000 + i * 10000, down: 320000 + i * 86000 })),
     peers, blocked: ['198.51.100.0/24'],
     storage: { cache_bytes: 0, logs_bytes: 512 * 1024, last_cleanup: time - 18000 },
+    resources: sampleResources, users: sampleUsers(),
     certificate: { identifiers: [address], mode: 'letsencrypt', source: 'letsencrypt',
       expires: time + 26 * day, renew_window_days: 30, running: false, result: null },
     probesStarted: null, certificateStarted: null,
@@ -71,11 +74,17 @@ export function installDemoApi(root, nativeFetch) {
   const apiRoot = new URL('api/', root);
   const key = `trojan-docker-demo:${root.pathname}`;
   const store = data => sessionStorage.setItem(key, JSON.stringify(data));
-  const read = () => JSON.parse(sessionStorage.getItem(key) || 'null') || samples();
+  const read = () => {
+    const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
+    return saved ? { resources: sampleResources, users: sampleUsers(), ...saved } : samples();
+  };
   let qrData;
 
-  async function clientConfig(data) {
+  async function clientConfig(data, users) {
     if (data.address !== address) return error('请选择示例服务器地址。');
+    if (!users.some(user => user.id === (data.user ?? 'default') && !user.frozen)) {
+      return error('代理用户不存在或已冻结。', 404);
+    }
     if (data.client === 'linux' || data.client === 'windows') {
       const windows = data.client === 'windows';
       return json({ config: JSON.stringify({
@@ -119,10 +128,11 @@ export function installDemoApi(root, nativeFetch) {
           store(state);
         }
         const running = state.probesStarted !== null && Date.now() - state.probesStarted < 850;
-        const { signed, peers, probesStarted, certificateStarted, ...visible } = state;
+        const { signed, peers, probesStarted, certificateStarted, users, ...visible } = state;
         return json({ ...visible, desired: state.online,
           probes: { running, busy: running, results: state.probesStarted === null || running ? [] : siteResults } });
       }
+      if (route === 'proxy/users') return json({ users: state.users });
       if (route === 'connections/history') {
         const blocked = state.blocked.map(parseNetwork);
         const items = state.peers.map(peer => ({ ...peer, blocked: blocked.some(network => covers(network, parseNetwork(peer.ip))) }));
@@ -132,6 +142,25 @@ export function installDemoApi(root, nativeFetch) {
     }
     if (method !== 'POST') return error('演示接口不存在。', 404);
 
+    if (route === 'proxy/users') {
+      const name = typeof data.name === 'string' ? data.name.trim() : '';
+      if (!name || name.length > 48) return error('请输入 1 到 48 个字符的用户名称。');
+      if (state.users.some(user => user.name.toLowerCase() === name.toLowerCase())) return error('已有同名代理用户。');
+      const id = crypto.randomUUID();
+      state.users.push({ id, name, frozen: false });
+      store(state);
+      return json({ id, users: state.users }, 201);
+    }
+    const userAction = /^proxy\/users\/([^/]+)\/(freeze|unfreeze|delete)$/.exec(route);
+    if (userAction) {
+      const [, id, operation] = userAction;
+      const user = state.users.find(item => item.id === id);
+      if (!user) return error('代理用户不存在或已删除。', 404);
+      if (operation === 'delete') state.users = state.users.filter(item => item !== user);
+      else user.frozen = operation === 'freeze';
+      store(state);
+      return json({ id, users: state.users });
+    }
     if (/^proxy\/(start|stop|restart)$/.test(route)) {
       state.online = route !== 'proxy/stop';
       if (route !== 'proxy/start') state.sessions = [];
@@ -192,7 +221,7 @@ export function installDemoApi(root, nativeFetch) {
         await delay(350);
         return json({ name: domain, code: 200, ms: 186, ok: true });
       }
-      case 'client-config': return clientConfig(data);
+      case 'client-config': return clientConfig(data, state.users);
       default: return error('演示接口不存在。', 404);
     }
   }

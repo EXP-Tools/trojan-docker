@@ -61,8 +61,21 @@
         </section>
         <section class="panel storage" aria-labelledby="storage-title">
           <div class="section-title">
-            <h2 id="storage-title">磁盘占用</h2>
+            <h2 id="storage-title">系统资源</h2>
             <button id="storage-cleanup" type="button" disabled>强制清理</button>
+          </div>
+          <div class="resource-metrics">
+            <div class="resource-metric">
+              <label class="label" for="cpu-meter">宿主机 CPU 使用率</label>
+              <strong class="mono" id="cpu-percent">—</strong>
+              <meter id="cpu-meter" min="0" max="100" value="0" hidden></meter>
+            </div>
+            <div class="resource-metric">
+              <label class="label" for="disk-meter">磁盘使用率</label>
+              <strong class="mono" id="disk-percent">—</strong>
+              <meter id="disk-meter" min="0" max="100" value="0" hidden></meter>
+              <p class="sub" id="disk-capacity"></p>
+            </div>
           </div>
           <dl class="storage-metrics">
             <div><dt class="label">代理磁盘缓存</dt><dd class="mono" id="storage-cache">—</dd></div>
@@ -149,8 +162,20 @@
 
       <section data-view="clients" aria-labelledby="clients-title" hidden>
         <div class="heading"><h1 id="clients-title">客户端配置</h1></div>
+        <section class="panel client-panel" aria-labelledby="proxy-users-title">
+          <div class="section-title"><h2 id="proxy-users-title">代理用户</h2></div>
+          <form id="user-form" class="user-form">
+            <label>用户名称<input id="user-name" name="name" maxlength="48" autocomplete="off" required></label>
+            <label>代理密码<input id="user-password" name="password" type="password" autocomplete="new-password" placeholder="留空自动生成"></label>
+            <button id="user-add" class="primary" type="submit" disabled>新增用户</button>
+          </form>
+          <p class="sub">冻结后可恢复原密码。删除会永久撤销该密码。生效时现有代理连接会短暂中断。</p>
+          <p id="user-error" class="form-error" role="alert"></p>
+          <ul id="proxy-users" class="user-list" aria-label="代理用户列表"></ul>
+        </section>
         <div class="panel client-panel">
           <form id="client-form" class="client-form">
+            <label>代理用户<select name="user" id="client-user" required></select></label>
             <label>客户端
               <select name="client" id="client" required>
                 <option value="shadowrocket">Shadowrocket</option>
@@ -173,7 +198,7 @@
                 <button id="client-copy" type="button">复制链接</button>
               </div>
             </div>
-            <p class="sub">二维码和链接含连接密码，请仅在自己的设备间分享。</p>
+            <p class="sub">二维码和链接包含该用户的连接密码，请仅发给对应用户。</p>
           </div>
           <div id="client-json-result" class="client-result" hidden>
             <label for="client-json">Trojan 客户端配置</label>

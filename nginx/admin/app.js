@@ -11,6 +11,7 @@ const menu = [...document.querySelectorAll('[data-section]')];
 const views = [...document.querySelectorAll('[data-view]')];
 const clientForm = byId('client-form');
 const addressSelect = byId('client-address');
+const userSelect = byId('client-user');
 const createClient = clientForm.querySelector('button');
 let csrf = '';
 let state = null;
@@ -19,6 +20,9 @@ let messageTimer;
 let probePending = false;
 let historyPage = 1;
 let historyPending = false;
+let usersReady = false;
+let usersPending = false;
+let clientPending = false;
 
 async function api(path, method = 'GET', data = null) {
   const options = { method };
@@ -58,6 +62,7 @@ function openSection() {
   }
   renderChart();
   if (section === 'connections') refreshHistory();
+  if (section === 'clients') refreshUsers();
 }
 
 function announce(message) {
@@ -225,6 +230,7 @@ function render() {
   }
   byId('stats-since').textContent = `统计自 ${formatTime(state.since)}，含 TLS 开销和回落流量。`;
   if (state.storage) renderStorage(state.storage);
+  renderResources(state.resources);
   const cert = state.certificate;
   byId('cert-source').textContent = certSources[cert.source];
   const days = Math.ceil((cert.expires * 1000 - Date.now()) / 86400000);
@@ -243,6 +249,18 @@ function render() {
   renderProbes(state.probes);
   renderClientAddresses(cert.identifiers);
   renderProbeControls();
+}
+
+function renderResources(resources) {
+  for (const [id, percent] of [['cpu', resources?.cpu_percent], ['disk', resources?.disk?.percent]]) {
+    const available = Number.isFinite(percent);
+    byId(`${id}-percent`).textContent = available ? `${percent}%` : '—';
+    const meter = byId(`${id}-meter`);
+    meter.hidden = !available;
+    if (available) meter.value = percent;
+  }
+  const disk = resources?.disk;
+  byId('disk-capacity').textContent = disk ? `服务数据卷所在文件系统 · 已用 ${size(disk.used_bytes)} / ${size(disk.total_bytes)}` : '';
 }
 
 function renderStorage(storage) {
@@ -265,7 +283,7 @@ function renderClientAddresses(addresses) {
   const selected = addressSelect.value;
   addressSelect.replaceChildren(...addresses.map(address => new Option(address, address)));
   if (addresses.includes(selected)) addressSelect.value = selected;
-  createClient.disabled = !addresses.length;
+  renderClientControls();
   clearClientResult();
 }
 
@@ -419,6 +437,68 @@ byId('domain-probe').addEventListener('submit', async event => {
   }
 });
 
+function renderClientControls() {
+  const busy = usersPending || clientPending;
+  createClient.disabled = busy || !userSelect.value || !addressSelect.value;
+  byId('user-add').disabled = !usersReady || busy;
+  userSelect.disabled = busy || !userSelect.options.length;
+  addressSelect.disabled = clientPending;
+  byId('client').disabled = clientPending;
+  for (const button of byId('proxy-users').querySelectorAll('button')) button.disabled = busy;
+}
+
+function renderUsers(users, selected = userSelect.value) {
+  const rows = users.map(user => {
+    const row = node('li');
+    const controls = node('div', '', 'user-actions');
+    const path = `proxy/users/${encodeURIComponent(user.id)}`;
+    controls.append(action(user.frozen ? '解冻' : '冻结', () => {
+      updateUsers(`${path}/${user.frozen ? 'unfreeze' : 'freeze'}`, {}, user.frozen ? '已解冻代理用户' : '已冻结代理用户');
+    }), action('删除', () => {
+      if (window.confirm(`删除「${user.name}」？此操作会永久撤销该用户的密码。`)) {
+        updateUsers(`${path}/delete`, {}, '已删除代理用户');
+      }
+    }, 'danger'));
+    row.append(node('span', user.frozen ? `${user.name}（已冻结）` : user.name), controls);
+    return row;
+  });
+  byId('proxy-users').replaceChildren(...(rows.length ? rows : [node('li', '暂无代理用户', 'sub')]));
+  const previous = userSelect.value;
+  const active = users.filter(user => !user.frozen);
+  userSelect.replaceChildren(...active.map(user => new Option(user.name, user.id)));
+  if (active.some(user => user.id === selected)) userSelect.value = selected;
+  if (userSelect.value !== previous) clearClientResult();
+}
+
+async function updateUsers(path, data, message) {
+  if (usersPending || clientPending) return;
+  usersPending = true;
+  byId('user-error').textContent = '';
+  renderClientControls();
+  try {
+    const result = data ? await api(path, 'POST', data) : await api(path);
+    usersReady = true;
+    renderUsers(result.users, data?.name ? result.id : undefined);
+    if (data?.name) byId('user-form').reset();
+    if (message) announce(message);
+  } catch (error) {
+    byId('user-error').textContent = error.message;
+  } finally {
+    usersPending = false;
+    renderClientControls();
+  }
+}
+
+function refreshUsers() {
+  return updateUsers('proxy/users');
+}
+
+byId('user-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(event.currentTarget));
+  updateUsers('proxy/users', data, '已新增代理用户');
+});
+
 function clearClientResult() {
   byId('client-result').hidden = true;
   byId('client-json-result').hidden = true;
@@ -432,11 +512,11 @@ function clearClientResult() {
 clientForm.addEventListener('change', clearClientResult);
 clientForm.addEventListener('submit', async event => {
   event.preventDefault();
+  if (createClient.disabled) return;
   clearClientResult();
   const data = Object.fromEntries(new FormData(clientForm));
-  createClient.disabled = true;
-  addressSelect.disabled = true;
-  byId('client').disabled = true;
+  clientPending = true;
+  renderClientControls();
   try {
     const { qr, url, config } = await api('client-config', 'POST', data);
     if (config) {
@@ -456,9 +536,8 @@ clientForm.addEventListener('submit', async event => {
   } catch (error) {
     byId('client-error').textContent = error.message;
   } finally {
-    createClient.disabled = !addressSelect.options.length;
-    addressSelect.disabled = false;
-    byId('client').disabled = false;
+    clientPending = false;
+    renderClientControls();
   }
 });
 async function copyField(field, label) {
