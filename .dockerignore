@@ -14,3 +14,8 @@
 !nginx/admin/index.html
 !nginx/admin/style.css
 !nginx/admin/app.js
+!nginx/login/
+!nginx/login/index.html
+!nginx/login/style.css
+!nginx/login/app.js
+!nginx/login/diary.webp

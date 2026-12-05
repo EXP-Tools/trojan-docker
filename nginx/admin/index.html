@@ -4,42 +4,47 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Trojan 管理后台</title>
-  <link rel="stylesheet" href="/style.css">
-  <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
 </head>
 <body>
   <header class="bar">
-    <a class="brand" href="/">Trojan <span>管理后台</span></a>
-    <div class="bar-actions" id="bar-actions" hidden>
+    <div class="bar-brand">
+      <a class="brand" href="./">Trojan 管理后台</a>
+      <div class="brand-info">
+        <button id="brand-help" type="button" aria-label="名称由来" aria-describedby="brand-note">?</button>
+        <span id="brand-note" role="tooltip">特洛伊少女：海伦</span>
+      </div>
+    </div>
+    <div class="bar-actions">
       <span class="domain mono" id="domain"></span>
       <button class="muted" id="logout">退出</button>
     </div>
   </header>
-  <main>
-    <section class="login panel" id="login" hidden aria-labelledby="login-title">
-      <h1 id="login-title">登录管理后台</h1>
-      <form id="login-form">
-        <label>用户名<input name="username" autocomplete="username" required></label>
-        <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
-        <button class="primary" type="submit">登录</button>
-        <p id="login-error" class="form-error" role="alert"></p>
-      </form>
-    </section>
-
-    <div id="dashboard" hidden>
-      <div class="heading">
-        <div>
-          <h1>代理概况</h1>
-          <p class="sub"><span class="status-dot" id="proxy-dot"></span><span id="proxy-status" role="status">加载中</span></p>
+  <div class="admin-layout">
+    <aside class="sidebar">
+      <nav aria-label="后台菜单">
+        <a href="#overview" data-section="overview" aria-current="page">代理概况</a>
+        <a href="#connections" data-section="connections">连接会话</a>
+        <a href="#certificate" data-section="certificate">证书管理</a>
+        <a href="#probes" data-section="probes">连通性测试</a>
+        <a href="#clients" data-section="clients">客户端配置</a>
+        <a href="https://github.com/EXP-Tools/trojan-docker/wiki" target="_blank" rel="noopener noreferrer">使用手册</a>
+      </nav>
+    </aside>
+    <main id="dashboard" hidden>
+      <section data-view="overview" aria-labelledby="overview-title">
+        <div class="heading">
+          <div>
+            <h1 id="overview-title">代理概况</h1>
+            <p class="sub"><span class="status-dot" id="proxy-dot"></span><span id="proxy-status" role="status">加载中</span></p>
+          </div>
+          <div class="actions" aria-label="代理进程控制">
+            <button data-control="start" class="primary">启动</button>
+            <button data-control="restart">重启</button>
+            <button data-control="stop" class="danger">停止</button>
+          </div>
         </div>
-        <div class="actions" aria-label="代理进程控制">
-          <button data-control="start" class="primary">启动</button>
-          <button data-control="restart">重启</button>
-          <button data-control="stop" class="danger">停止</button>
-        </div>
-      </div>
-
-      <div class="overview">
         <section class="panel traffic" aria-labelledby="traffic-title">
           <div class="section-title">
             <h2 id="traffic-title">代理入口流量</h2>
@@ -54,41 +59,145 @@
           <div class="axis mono"><span>−60 分钟</span><span>现在</span></div>
           <p class="sub" id="stats-since"></p>
         </section>
+        <section class="panel storage" aria-labelledby="storage-title">
+          <div class="section-title">
+            <h2 id="storage-title">磁盘占用</h2>
+            <button id="storage-cleanup" type="button" disabled>强制清理</button>
+          </div>
+          <dl class="storage-metrics">
+            <div><dt class="label">代理磁盘缓存</dt><dd class="mono" id="storage-cache">—</dd></div>
+            <div><dt class="label">服务日志</dt><dd class="mono" id="storage-logs">—</dd></div>
+          </dl>
+          <p class="sub">代理流量不落盘。每天检查并清理 7 天前的日志。</p>
+          <p id="storage-last" class="sub" role="status"></p>
+        </section>
+      </section>
 
-        <section class="panel certificate" aria-labelledby="certificate-title">
-          <div class="section-title"><h2 id="certificate-title">TLS 证书</h2><span class="badge" id="cert-source"></span></div>
+      <section data-view="connections" aria-labelledby="connections-title" hidden>
+        <div class="heading"><h1 id="connections-title">连接会话</h1><span id="connection-summary" class="sub"></span></div>
+        <div class="panel">
+          <div class="family-settings" role="group" aria-label="代理接入协议" aria-describedby="family-help">
+            <button class="family-toggle" data-family="4" aria-pressed="false" disabled>IPv4</button>
+            <button class="family-toggle" data-family="6" aria-pressed="false" disabled>IPv6</button>
+          </div>
+          <div class="family-help sub" id="family-help">
+            <p><strong>开启</strong> 允许客户端使用对应的 IPv4 或 IPv6 地址接入代理，前提是该地址和代理端口可达。</p>
+            <p><strong>关闭</strong> 拒绝该类新连接，立即断开该类现有会话。</p>
+            <p>开关只控制客户端接入。代理访问网站时使用的出口地址由服务器网络配置决定。</p>
+          </div>
+          <form id="block-form" class="block-form">
+            <label for="network">禁止来源</label>
+            <input id="network" name="network" placeholder="IP 地址或 CIDR" maxlength="100" required>
+            <button class="danger" type="submit">封禁</button>
+          </form>
+          <div class="table-wrap">
+            <table aria-label="活动会话">
+              <thead><tr><th>来源 IP</th><th>连接时间</th><th>下行</th><th>上行</th><th>操作</th></tr></thead>
+              <tbody id="sessions"></tbody>
+            </table>
+          </div>
+          <ul class="rule-list" id="blocked" aria-label="已封禁来源"></ul>
+        </div>
+        <section class="panel connection-history" aria-labelledby="history-title">
+          <div class="section-title">
+            <h2 id="history-title">最近 7 天接入 IP</h2>
+            <span class="sub" id="history-total"></span>
+          </div>
+          <p class="sub">按来源 IP 汇总代理端口接受的 TCP 连接，包含探测和普通 HTTPS 回落。</p>
+          <div class="table-wrap">
+            <table aria-labelledby="history-title">
+              <thead><tr><th scope="col">来源 IP</th><th scope="col">最近连接时间</th><th scope="col">7 天累计连接次数</th><th scope="col">归属地</th><th scope="col">操作</th></tr></thead>
+              <tbody id="history-rows"><tr><td colspan="5">加载中…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="history-pages" id="history-pages" hidden>
+            <button id="history-previous" type="button">上一页</button>
+            <span class="sub" id="history-position"></span>
+            <button id="history-next" type="button">下一页</button>
+          </div>
+          <p class="sub history-source"><a href="https://db-ip.com/" target="_blank" rel="noopener noreferrer">国家或地区数据来自 DB-IP</a>，仅供参考。</p>
+          <p id="history-error" class="form-error" role="status"></p>
+        </section>
+      </section>
+
+      <section data-view="certificate" aria-labelledby="certificate-title" hidden>
+        <div class="heading"><h1 id="certificate-title">证书管理</h1></div>
+        <div class="panel certificate">
+          <div class="section-title"><h2>TLS 证书</h2><span class="badge" id="cert-source"></span></div>
           <strong class="mono cert-days" id="cert-days">—</strong>
           <p id="cert-expiry" class="sub"></p>
-          <button id="refresh-cert" class="primary">刷新证书</button>
+          <p id="cert-policy" class="sub"></p>
+          <button id="refresh-cert" class="primary" disabled>强制续签</button>
           <p id="cert-result" class="sub" role="status"></p>
-        </section>
-      </div>
-
-      <section class="panel" aria-labelledby="connections-title">
-        <div class="section-title"><h2 id="connections-title">连接会话</h2><span id="connection-summary" class="sub"></span></div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>来源 IP</th><th>连接时间</th><th>下行</th><th>上行</th><th>操作</th></tr></thead>
-            <tbody id="sessions"></tbody>
-          </table>
         </div>
-        <form id="block-form" class="block-form">
-          <label for="network">禁止来源</label>
-          <input id="network" name="network" placeholder="IP 地址或 CIDR" maxlength="100" required>
-          <button class="danger" type="submit">封禁</button>
-        </form>
-        <ul class="rule-list" id="blocked" aria-label="已封禁来源"></ul>
       </section>
 
-      <section class="panel" aria-labelledby="probes-title">
-        <div class="section-title">
-          <h2 id="probes-title">网站连通性</h2><button id="probe" class="primary">通过代理测试</button>
+      <section data-view="probes" aria-labelledby="probes-title" hidden>
+        <div class="heading"><h1 id="probes-title">连通性测试</h1></div>
+        <div class="panel">
+          <form id="domain-probe" class="domain-probe">
+            <label for="probe-domain">自定义域名</label>
+            <input id="probe-domain" name="domain" placeholder="example.com" maxlength="254" autocomplete="off" spellcheck="false" required>
+            <button id="probe-domain-submit" class="primary" type="submit" disabled>测试域名</button>
+          </form>
+          <p id="probe-domain-result" class="sub" role="status"></p>
+          <div class="section-title"><h2>预设站点</h2><button id="probe" class="primary" disabled>通过代理测试</button></div>
+          <ul class="probe-list" id="probes"></ul>
+          <p id="probe-error" class="form-error" role="status"></p>
         </div>
-        <ul class="probe-list" id="probes"></ul>
-        <p id="probe-error" class="form-error" role="status"></p>
+      </section>
+
+      <section data-view="clients" aria-labelledby="clients-title" hidden>
+        <div class="heading"><h1 id="clients-title">客户端配置</h1></div>
+        <div class="panel client-panel">
+          <form id="client-form" class="client-form">
+            <label>客户端
+              <select name="client" id="client" required>
+                <option value="shadowrocket">Shadowrocket</option>
+                <option value="v2rayn">v2rayN</option>
+                <option value="linux">Linux 服务器</option>
+                <option value="windows">Windows 命令行</option>
+              </select>
+            </label>
+            <label>服务器地址<select name="address" id="client-address" required></select></label>
+            <button class="primary" type="submit" disabled>生成二维码</button>
+          </form>
+          <p id="client-error" class="form-error" role="alert"></p>
+          <div id="client-result" class="client-result" hidden>
+            <p class="sub" id="client-hint"></p>
+            <img id="client-qr" alt="客户端配置二维码" width="240" height="240">
+            <div class="client-url">
+              <label for="client-link">原始链接</label>
+              <div class="copy-row">
+                <input id="client-link" class="mono" readonly spellcheck="false" autocomplete="off">
+                <button id="client-copy" type="button">复制链接</button>
+              </div>
+            </div>
+            <p class="sub">二维码和链接含连接密码，请仅在自己的设备间分享。</p>
+          </div>
+          <div id="client-json-result" class="client-result" hidden>
+            <label for="client-json">Trojan 客户端配置</label>
+            <textarea id="client-json" class="mono" rows="7" readonly spellcheck="false" autocomplete="off"></textarea>
+            <div class="client-json-actions">
+              <button id="client-json-copy" type="button">复制配置</button>
+              <button id="client-json-download" type="button">下载 trojan-client.json</button>
+            </div>
+            <ol class="client-steps" id="linux-steps" hidden>
+              <li>在 Debian / Ubuntu 客户端安装 <code>trojan</code>、<code>ca-certificates</code> 和 <code>curl</code>。</li>
+              <li>把文件保存为 <code>trojan-client.json</code>，再运行 <code>chmod 600 trojan-client.json</code> 和 <code>trojan -c trojan-client.json</code>。</li>
+              <li>另开终端测试本机 SOCKS5 代理。<pre><code>curl --noproxy '' --proxy socks5h://127.0.0.1:1080 https://www.google.com/generate_204</code></pre></li>
+            </ol>
+            <ol class="client-steps" id="windows-steps" hidden>
+              <li>解压 <a href="https://github.com/trojan-gfw/trojan/releases/tag/v1.16.0" target="_blank" rel="noopener noreferrer">Trojan 官方 Windows 压缩包</a>。把 <code>trojan-client.json</code> 和 <a href="https://curl.se/ca/cacert.pem" target="_blank" rel="noopener noreferrer"><code>cacert.pem</code></a> 放到 <code>trojan.exe</code> 所在目录。</li>
+              <li>在该目录打开 PowerShell 并启动客户端。<pre><code>.\trojan.exe -c .\trojan-client.json</code></pre></li>
+              <li>另开 PowerShell 测试。<pre><code>curl.exe --noproxy localhost --proxy socks5h://127.0.0.1:11080 -I https://www.google.com/generate_204</code></pre></li>
+            </ol>
+            <p class="sub">配置含代理密码。客户端需要能访问选定的服务器地址。</p>
+          </div>
+        </div>
       </section>
       <p id="feedback" role="status" hidden></p>
-    </div>
-  </main>
+    </main>
+  </div>
 </body>
 </html>

@@ -1,22 +1,40 @@
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import logging
 import os
 import re
 import secrets
 import signal
+import sqlite3
 import time
 from collections import OrderedDict, deque
 
 from aiohttp import web
 
-from certificates import Certificates, command
+from certificates import RUN, STATE, Certificates, command
+from client_config import make_client_config
+from connection_history import ConnectionHistory
+from geolocation import add_locations, maintain_geolocation
 from proxy import BASE, RELAY_PORT, Proxy, stop_process, wait_for_port
+from storage import GatewayStorage, logged_process
 
 COOKIE = "trojan_admin"
 SESSION_LIFETIME = 12 * 60 * 60
 NGINX = ("nginx", "-c", str(BASE / "nginx.conf"))
+# Docker's private IPv6 addresses need the same label as public IPv6 destinations.
+IPV6_ADDRESS_LABELS = """\
+label ::1/128 0
+label ::/0 1
+label 2002::/16 2
+label ::/96 3
+label ::ffff:0:0/96 4
+label fec0::/10 5
+label fc00::/7 1
+label 2001:0::/32 7
+"""
+DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
 def digest(value):
@@ -24,12 +42,15 @@ def digest(value):
 
 
 class Admin:
-    def __init__(self, username, password, proxy, certificates, reload_services):
+    def __init__(self, username, password, proxy, certificates, reload_services, public_port, profile_name, storage):
         self.username = digest(username)
         self.password = digest(password)
         self.proxy = proxy
         self.certificates = certificates
         self.reload_services = reload_services
+        self.public_port = public_port
+        self.profile_name = profile_name
+        self.storage = storage
         self.sessions = {}
         self.failures = OrderedDict()
         self.global_failures = deque()
@@ -40,12 +61,17 @@ class Admin:
             web.get("/api/session", self.session),
             web.post("/api/logout", self.logout),
             web.get("/api/status", self.status),
+            web.get("/api/connections/history", self.connection_history),
             web.post("/api/proxy/{action:start|stop|restart}", self.control),
+            web.post("/api/proxy/families/{family:4|6}", self.control_family),
             web.post("/api/certificates/refresh", self.refresh),
+            web.post("/api/client-config", self.client_config),
             web.post("/api/traffic/clear", self.clear),
+            web.post("/api/storage/cleanup", self.cleanup_storage),
             web.post(r"/api/connections/{id:\d+}/disconnect", self.disconnect),
             web.post(r"/api/connections/{action:block|unblock}", self.block),
             web.post("/api/probes", self.probes),
+            web.post("/api/probes/domain", self.probe_domain),
         ])
 
     @staticmethod
@@ -130,6 +156,7 @@ class Admin:
         return web.json_response({
             "domain": self.certificates.domain,
             "certificate": self.certificates.status(),
+            "storage": self.storage.status(),
             **self.proxy.status(),
         })
 
@@ -140,14 +167,61 @@ class Admin:
             return self.error("代理进程操作失败，请查看容器日志", 503)
         return web.json_response({"online": self.proxy.online})
 
+    async def connection_history(self, request):
+        page = request.query.get("page", "1")
+        if not page.isascii() or not page.isdecimal() or len(page) > 8 or int(page) < 1:
+            return self.error("请输入有效页码。", 400)
+        try:
+            result = self.proxy.connection_history.page(int(page))
+            for item in result["items"]:
+                address = ipaddress.ip_address(item["ip"])
+                item["blocked"] = any(address in network for network in self.proxy.blocked)
+            if result["items"]:
+                add_locations(result["items"])
+            return web.json_response(result)
+        except sqlite3.Error as error:
+            logging.warning("Could not load connection history: %s", error)
+            return self.error("无法读取接入历史，请检查状态卷。", 503)
+
+    async def control_family(self, request):
+        enabled = (await self.payload(request)).get("enabled")
+        if not isinstance(enabled, bool):
+            return self.error("请选择启用或关闭", 400)
+        try:
+            self.proxy.change_family(int(request.match_info["family"]), enabled)
+        except OSError:
+            return self.error("无法保存代理接入设置，请检查状态卷", 503)
+        return web.json_response({"ok": True})
+
     async def refresh(self, request):
-        if not self.certificates.request(self.reload_services):
+        if not self.certificates.request(
+            self.reload_services, force=self.certificates.mode == "letsencrypt"
+        ):
             return self.error("已有证书任务正在运行", 409)
         return web.json_response({"ok": True}, status=202)
+
+    async def client_config(self, request):
+        data = await self.payload(request)
+        client = data.get("client")
+        address = data.get("address")
+        if client not in ("shadowrocket", "v2rayn", "linux", "windows"):
+            return self.error("请选择支持的客户端", 400)
+        if address not in self.certificates.status()["identifiers"]:
+            return self.error("请选择已配置的服务器地址", 400)
+        config = make_client_config(client, address, self.public_port, self.proxy.password, self.profile_name)
+        return web.json_response(config, headers={"Cache-Control": "no-store"})
 
     async def clear(self, request):
         self.proxy.clear()
         return web.json_response({"ok": True})
+
+    async def cleanup_storage(self, request):
+        try:
+            self.storage.cleanup(force=True)
+        except OSError as error:
+            logging.warning("Manual storage cleanup failed: %s", error)
+            return self.error("无法清理日志，请检查状态卷。", 503)
+        return web.json_response(self.storage.status())
 
     async def disconnect(self, request):
         self.proxy.disconnected(int(request.match_info["id"]))
@@ -165,50 +239,115 @@ class Admin:
             return self.error("无法保存封禁规则，请检查状态卷", 503)
         return web.json_response({"ok": True})
 
-    async def probes(self, request):
+    def probe_unavailable(self):
         if not self.proxy.online:
             return self.error("请先启动代理", 409)
-        if self.proxy.probes_running:
-            return self.error("已有一组连通性测试正在运行", 409)
+        if not self.proxy.families:
+            return self.error("请至少启用一种代理接入协议", 409)
+        if self.proxy.probes_busy:
+            return self.error("已有连通性测试正在运行，请稍后再试", 409)
+        return None
+
+    async def probes(self, request):
+        error = self.probe_unavailable()
+        if error is not None:
+            return error
         self.proxy.request_probes()
         return web.json_response({"ok": True}, status=202)
+
+    async def probe_domain(self, request):
+        value = (await self.payload(request)).get("domain")
+        error_message = "请输入公网域名，例如 example.com。"
+        if not isinstance(value, str) or len(value) > 254:
+            return self.error(error_message, 400)
+        try:
+            domain = value.strip().encode("idna").decode("ascii").lower().removesuffix(".")
+        except UnicodeError:
+            return self.error(error_message, 400)
+        labels = domain.split(".")
+        if (len(domain) > 253 or len(labels) < 2 or not all(DNS_LABEL.fullmatch(label) for label in labels)
+                or not labels[-1][0].isalpha()):
+            return self.error(error_message, 400)
+        error = self.probe_unavailable()
+        if error is not None:
+            return error
+        try:
+            result = await self.proxy.request_domain_probe(domain)
+        except ValueError as error:
+            return self.error(str(error), 400)
+        except (OSError, RuntimeError, TimeoutError) as error:
+            logging.warning("Could not run the domain connectivity check: %s", error)
+            return self.error("无法运行连通性测试，请查看容器日志。", 503)
+        return web.json_response(result)
 
 
 async def automatic_certificates(certificates, reload_services):
     while True:
         certificate = certificates.status()
         if (certificate["source"] != "letsencrypt"
-                or certificate["expires"] - time.time() <= 30 * 86400):
+                or certificate["expires"] - time.time() <= certificates.renew_window):
             certificates.request(reload_services)
         await asyncio.sleep(12 * 3600)
 
 
-async def main():
-    os.umask(0o077)
-    domain = os.environ["DOMAIN"].strip().lower()
-    if len(domain) > 253 or not re.fullmatch(
+async def main(storage):
+    domain = os.environ.get("DOMAIN", "").strip().lower()
+    if domain and (len(domain) > 253 or not re.fullmatch(
         r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", domain
-    ):
+    )):
         raise SystemExit("DOMAIN 必须是 DNS 域名")
     mode = os.environ.get("CERT_MODE", "letsencrypt")
     email = os.environ.get("ACME_EMAIL", "").strip()
-    if mode not in {"manual", "letsencrypt"} or (mode == "letsencrypt" and not email):
-        raise SystemExit("请选择有效的 CERT_MODE。自动签发需要设置 ACME_EMAIL。")
-    username = os.environ.pop("PROXY_USERNAME")
-    password = os.environ.pop("PROXY_PASSWORD")
-    if not username or not password or len(password.encode()) > 1024:
-        raise SystemExit("请填写用户名和有效的代理密码")
+    if mode not in {"manual", "letsencrypt"}:
+        raise SystemExit("请选择有效的 CERT_MODE")
+    addresses = []
+    if not domain:
+        for family in (4, 6):
+            name = f"PUBLIC_IPV{family}"
+            value = os.environ.get(name, "").strip()
+            if not value:
+                continue
+            try:
+                address = ipaddress.ip_address(value)
+            except ValueError:
+                raise SystemExit(f"{name} 必须是有效的 IPv{family} 地址")
+            if address.version != family or "%" in value or address.is_multicast or address.is_unspecified:
+                raise SystemExit(f"{name} 必须是有效的 IPv{family} 单播地址")
+            if mode == "letsencrypt" and not address.is_global:
+                raise SystemExit(f"{name} 自动签发需要公网 IP 地址")
+            addresses.append(str(address))
+        if not addresses:
+            raise SystemExit("请配置 DOMAIN、PUBLIC_IPV4 或 PUBLIC_IPV6")
+    preference = os.environ.get("PREFER_IPV6", "").strip()
+    if preference not in {"", "0", "1"}:
+        raise SystemExit("PREFER_IPV6 可设为 1、0 或留空")
+    if preference == "1" or (not preference and len(addresses) == 1 and ":" in addresses[0]):
+        (RUN / "gai.conf").write_text(IPV6_ADDRESS_LABELS, encoding="utf-8")
+    profile_name = os.environ.pop("PROXY_USERNAME", "")
+    proxy_password = os.environ.pop("PROXY_PASSWORD", "")
+    admin_username = os.environ.pop("ADMIN_USERNAME", "")
+    admin_password = os.environ.pop("ADMIN_PASSWORD", "")
+    if not profile_name.strip() or not proxy_password or len(proxy_password.encode()) > 1024:
+        raise SystemExit("请填写代理配置名称和有效的代理密码")
+    if not admin_username.strip() or not admin_password or len(admin_password.encode()) > 1024:
+        raise SystemExit("请填写 Web 用户名和有效的 Web 密码")
+    if hmac.compare_digest(digest(proxy_password), digest(admin_password)):
+        raise SystemExit("代理密码与 Web 密码必须不同")
+    public_port = os.environ.get("PROXY_PORT", "443").rsplit(":", 1)[-1]
+    if not public_port.isdecimal() or len(public_port) > 5 or not 1 <= int(public_port) <= 65535:
+        raise SystemExit("PROXY_PORT 必须指定一个有效端口")
 
-    certificates = Certificates(domain, mode, email)
+    certificates = Certificates(domain, mode, email, addresses)
     await certificates.initialize()
-    proxy = Proxy(domain, password)
+    history = ConnectionHistory(STATE / "connection-history.sqlite3")
+    proxy = Proxy(certificates.client_name, proxy_password, history)
 
     async def reload_services():
         await command(*NGINX, "-t")
         await proxy.reload()
         await command(*NGINX, "-s", "reload")
 
-    nginx = await asyncio.create_subprocess_exec(*NGINX, "-g", "daemon off;")
+    nginx = await logged_process(*NGINX, "-g", "daemon off;")
     relay = None
     runner = None
     tasks = []
@@ -216,8 +355,9 @@ async def main():
         await wait_for_port(8443, nginx)
         if proxy.desired:
             await proxy.start()
-        relay = await asyncio.start_server(proxy.relay, "0.0.0.0", RELAY_PORT)
-        admin = Admin(username, password, proxy, certificates, reload_services)
+        relay = await asyncio.start_server(proxy.relay, ["0.0.0.0", "::"], RELAY_PORT)
+        admin = Admin(admin_username, admin_password, proxy, certificates, reload_services,
+                      int(public_port), profile_name, storage)
         runner = web.AppRunner(admin.app, access_log=None, shutdown_timeout=8)
         await runner.setup()
         await web.TCPSite(runner, "127.0.0.1", 9000).start()
@@ -228,18 +368,21 @@ async def main():
             loop.add_signal_handler(sig, stopping.set)
         loop.add_signal_handler(signal.SIGUSR1, certificates.request, reload_services)
         tasks = [asyncio.create_task(stopping.wait()), asyncio.create_task(nginx.wait()),
-                 asyncio.create_task(proxy.monitor())]
+                 asyncio.create_task(proxy.monitor()), asyncio.create_task(storage.maintain()),
+                 asyncio.create_task(history.maintain()), asyncio.create_task(maintain_geolocation())]
         if mode == "letsencrypt":
             tasks.append(asyncio.create_task(automatic_certificates(certificates, reload_services)))
-        logging.info("Gateway ready on %s (certificate: %s)", domain, certificates.current["source"])
+        logging.info("Gateway ready on %s (certificate: %s)", certificates.client_name,
+                     certificates.current["source"])
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         if not stopping.is_set():
             raise RuntimeError("网关子进程提前结束")
     finally:
         if certificates.task is not None:
             tasks.append(certificates.task)
-        if proxy.probe_task is not None:
-            tasks.append(proxy.probe_task)
+        for task in (proxy.probe_task, proxy.domain_probe_task):
+            if task is not None:
+                tasks.append(task)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -251,8 +394,18 @@ async def main():
         proxy.disconnect_all()
         await stop_process(proxy.process)
         await stop_process(nginx)
+        history.close()
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    asyncio.run(main())
+    os.umask(0o077)
+    storage = GatewayStorage(STATE / "logs")
+    logging.basicConfig(handlers=[storage.handler], level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    try:
+        asyncio.run(main(storage))
+    except SystemExit as error:
+        logging.error("%s", error)
+        raise
+    except Exception:
+        logging.exception("Gateway failed")
+        raise

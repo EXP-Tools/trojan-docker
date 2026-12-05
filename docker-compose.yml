@@ -9,9 +9,15 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
-      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+      DOMAIN: ${DOMAIN:-}
+      PUBLIC_IPV4: ${PUBLIC_IPV4:-}
+      PUBLIC_IPV6: ${PUBLIC_IPV6:-}
+      PREFER_IPV6: ${PREFER_IPV6:-}
+      PROXY_PORT: ${PROXY_PORT:-443}
       PROXY_USERNAME: ${PROXY_USERNAME:?Set PROXY_USERNAME in .env}
       PROXY_PASSWORD: ${PROXY_PASSWORD:?Set PROXY_PASSWORD in .env}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?Set ADMIN_USERNAME in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
       CERT_MODE: ${CERT_MODE:-letsencrypt}
       ACME_EMAIL: ${ACME_EMAIL:-}
     ports:
@@ -25,10 +31,7 @@ services:
       - /run/trojan:uid=10001,gid=10001,mode=0700,size=32m
       - /tmp:uid=10001,gid=10001,mode=0700,size=16m
     logging:
-      driver: local
-      options:
-        max-size: "5m"
-        max-file: "3"
+      driver: none
     healthcheck:
       test: [CMD, curl, --fail, --silent, "http://127.0.0.1:9000/health"]
       interval: 10s
@@ -38,3 +41,7 @@ services:
 
 volumes:
   state:
+
+networks:
+  default:
+    enable_ipv6: true

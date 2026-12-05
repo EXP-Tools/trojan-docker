@@ -1,0 +1,5 @@
+# Use on native Linux hosts with an IPv6-only uplink.
+services:
+  gateway:
+    build:
+      network: host

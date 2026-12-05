@@ -1,0 +1,4 @@
+.demo-loading { padding: 2rem; color: #38323b; font: 16px/1.65 system-ui, sans-serif; }
+.demo-login-note { margin: -8px 0 16px; color: #655e68; font-size: 13px; }
+.demo-login-note a { color: #563f52; }
+.demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 20px; padding: 8px 14px; border: 1px solid #e5e0e3; border-radius: 8px; background: #f1e9ef; color: #563f52; font-size: 13px; }

@@ -3,12 +3,22 @@
 const byId = id => document.getElementById(id);
 const siteNames = ['Google', 'GitHub', 'ChatGPT', 'Claude', 'Instagram', 'YouTube', 'Netflix'];
 const formatTime = timestamp => new Date(timestamp * 1000).toLocaleString('zh-CN', { hour12: false });
+const regionNames = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['zh-CN'], { type: 'region' }) : null;
 const certSources = { letsencrypt: "Let's Encrypt", manual: '手动导入', bootstrap: '临时自签' };
 const buttons = [...document.querySelectorAll('[data-control]')];
+const familyButtons = [...document.querySelectorAll('[data-family]')];
+const menu = [...document.querySelectorAll('[data-section]')];
+const views = [...document.querySelectorAll('[data-view]')];
+const clientForm = byId('client-form');
+const addressSelect = byId('client-address');
+const createClient = clientForm.querySelector('button');
 let csrf = '';
 let state = null;
 let pollTimer;
 let messageTimer;
+let probePending = false;
+let historyPage = 1;
+let historyPending = false;
 
 async function api(path, method = 'GET', data = null) {
   const options = { method };
@@ -16,10 +26,10 @@ async function api(path, method = 'GET', data = null) {
     options.headers = { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf };
     options.body = JSON.stringify(data ?? {});
   }
-  const response = await fetch('/api/' + path, options);
+  const response = await fetch('../api/' + path, options);
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    if (response.status === 401 && path !== 'login') showLogin();
+    if (response.status === 401) showLogin();
     throw new Error(payload.error || `请求失败（HTTP ${response.status}）`);
   }
   return payload;
@@ -28,17 +38,26 @@ async function api(path, method = 'GET', data = null) {
 function showLogin() {
   csrf = '';
   clearTimeout(pollTimer);
-  byId('dashboard').hidden = true;
-  byId('bar-actions').hidden = true;
-  byId('login').hidden = false;
+  window.location.replace('../');
 }
 
 function showDashboard(token) {
   csrf = token;
-  byId('login').hidden = true;
   byId('dashboard').hidden = false;
-  byId('bar-actions').hidden = false;
+  openSection();
   poll();
+}
+
+function openSection() {
+  const requested = window.location.hash.slice(1);
+  const section = menu.some(link => link.dataset.section === requested) ? requested : 'overview';
+  for (const view of views) view.hidden = view.dataset.view !== section;
+  for (const link of menu) {
+    if (link.dataset.section === section) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  renderChart();
+  if (section === 'connections') refreshHistory();
 }
 
 function announce(message) {
@@ -102,9 +121,59 @@ function renderConnections() {
   if (!byId('blocked').contains(document.activeElement)) byId('blocked').replaceChildren(...rules);
 }
 
+async function refreshHistory(page = historyPage) {
+  if (historyPending || !csrf) return;
+  historyPending = true;
+  try {
+    const data = await api(`connections/history?page=${page}`);
+    historyPage = data.page;
+    byId('history-total').textContent = `${data.total} 个 IP`;
+    const rows = data.items.map(({ ip, at, count, location, blocked }) => {
+      const row = node('tr');
+      const region = /^[A-Z]{2}$/.test(location) ? regionNames?.of(location) || location : location;
+      const controls = node('td');
+      if (blocked) {
+        controls.append(node('span', '已封禁', 'sub'));
+      } else {
+        const button = action('封禁', async () => {
+          button.disabled = true;
+          if (await block(ip)) {
+            controls.replaceChildren(node('span', '已封禁', 'sub'));
+            refreshHistory();
+          } else {
+            button.disabled = false;
+          }
+        }, 'danger');
+        button.setAttribute('aria-label', `封禁 ${ip}`);
+        controls.append(button);
+      }
+      row.append(node('td', ip, 'mono'), node('td', formatTime(at)),
+        node('td', count.toLocaleString('zh-CN'), 'mono'), node('td', region || '暂无数据'), controls);
+      return row;
+    });
+    if (!rows.length) {
+      const row = node('tr');
+      const empty = node('td', '暂无接入记录', 'sub');
+      empty.colSpan = 5;
+      row.append(empty);
+      rows.push(row);
+    }
+    byId('history-rows').replaceChildren(...rows);
+    byId('history-pages').hidden = data.pages <= 1;
+    byId('history-position').textContent = `第 ${historyPage} / ${data.pages} 页`;
+    byId('history-previous').disabled = historyPage <= 1;
+    byId('history-next').disabled = historyPage >= data.pages;
+    byId('history-error').textContent = '';
+  } catch (error) {
+    byId('history-error').textContent = error.message;
+  } finally {
+    historyPending = false;
+  }
+}
+
 function renderChart() {
-  if (!state || byId('dashboard').hidden) return;
   const canvas = byId('chart');
+  if (!state || !canvas.getClientRects().length) return;
   const context = canvas.getContext('2d');
   const { width, height } = canvas.getBoundingClientRect();
   const scale = window.devicePixelRatio || 1;
@@ -136,7 +205,7 @@ function renderChart() {
 }
 
 function render() {
-  byId('domain').textContent = state.domain;
+  byId('domain').textContent = state.certificate.identifiers.join(' · ');
   byId('proxy-status').textContent = state.online ? '正在运行' : state.desired ? '等待代理恢复' : '已停止';
   byId('proxy-dot').className = 'status-dot ' + (state.online ? 'online' : 'offline');
   if (!buttons.some(button => button.dataset.busy)) {
@@ -147,20 +216,57 @@ function render() {
   byId('traffic-up').textContent = size(state.traffic.up);
   byId('session-count').textContent = state.sessions.length;
   byId('connection-summary').textContent = `${state.sessions.length} 个活动 TCP 会话`;
+  for (const button of familyButtons) {
+    const family = button.dataset.family;
+    const enabled = state.families[family];
+    button.setAttribute('aria-pressed', enabled);
+    button.textContent = `IPv${family} ${enabled ? '已启用' : '已关闭'}`;
+    button.disabled = Boolean(button.dataset.busy);
+  }
   byId('stats-since').textContent = `统计自 ${formatTime(state.since)}，含 TLS 开销和回落流量。`;
+  if (state.storage) renderStorage(state.storage);
   const cert = state.certificate;
   byId('cert-source').textContent = certSources[cert.source];
   const days = Math.ceil((cert.expires * 1000 - Date.now()) / 86400000);
   byId('cert-days').textContent = days > 0 ? `剩余 ${days} 天` : '已到期';
   byId('cert-expiry').textContent = `到期时间 ${formatTime(cert.expires)}`;
-  byId('refresh-cert').disabled = cert.running;
-  byId('cert-result').textContent = cert.running ? '正在检查证书…' : cert.result?.message ||
+  byId('cert-policy').textContent = cert.mode === 'letsencrypt'
+    ? `自动续签已启用。后台每 12 小时检查，进入到期前 ${cert.renew_window_days} 天的续签窗口后自动处理。`
+    : '手动导入模式。替换证书文件后可重新加载。';
+  byId('refresh-cert').textContent = cert.mode === 'letsencrypt' ? '强制续签' : '重新导入';
+  byId('refresh-cert').disabled = cert.running || Boolean(byId('refresh-cert').dataset.busy);
+  byId('cert-result').textContent = cert.running ? '正在处理证书…' : cert.result?.message ||
     (cert.source === 'bootstrap' ? '当前使用临时证书，请配置公开签发或导入证书。' : '');
   byId('cert-result').classList.toggle('bad', !cert.running && cert.result?.ok === false);
   renderConnections();
   renderChart();
   renderProbes(state.probes);
-  byId('probe').disabled = !state.online || state.probes.running;
+  renderClientAddresses(cert.identifiers);
+  renderProbeControls();
+}
+
+function renderStorage(storage) {
+  byId('storage-cache').textContent = size(storage.cache_bytes);
+  byId('storage-logs').textContent = size(storage.logs_bytes);
+  byId('storage-last').textContent = storage.last_cleanup ? `最近清理 ${formatTime(storage.last_cleanup)}` : '';
+  byId('storage-cleanup').disabled = Boolean(byId('storage-cleanup').dataset.busy);
+}
+
+function renderProbeControls() {
+  const disabled = !state?.online || probePending || state.probes.busy || state.probes.running ||
+    !Object.values(state.families).some(Boolean);
+  byId('probe').disabled = disabled;
+  byId('probe-domain-submit').disabled = disabled;
+}
+
+function renderClientAddresses(addresses) {
+  if (addresses.length === addressSelect.options.length &&
+      addresses.every((address, i) => addressSelect.options[i].value === address)) return;
+  const selected = addressSelect.value;
+  addressSelect.replaceChildren(...addresses.map(address => new Option(address, address)));
+  if (addresses.includes(selected)) addressSelect.value = selected;
+  createClient.disabled = !addresses.length;
+  clearClientResult();
 }
 
 async function poll() {
@@ -169,6 +275,7 @@ async function poll() {
   try {
     state = await api('status');
     render();
+    if (location.hash === '#connections' && !byId('history-rows').contains(document.activeElement)) refreshHistory();
   } catch (error) {
     if (csrf) announce(error.message);
   } finally {
@@ -193,39 +300,32 @@ async function block(network) {
   return perform('connections/block', { network }, '来源已封禁');
 }
 
+function probeLabel(result) {
+  return result.code === 0 ? `连接失败 · ${result.ms} ms` :
+    `${result.ok ? '可访问' : '站点返回错误'} · HTTP ${result.code} · ${result.ms} ms`;
+}
+
 function renderProbes({ results = [], running = false, error = '' } = {}) {
   byId('probe-error').textContent = error || '';
   byId('probes').replaceChildren(...siteNames.map(name => {
     const result = results.find(entry => entry.name === name);
-    const entry = node('li', name);
-    const label = !result ? (running ? '测试中…' : '待测试') : result.code === 0 ? '连接失败' :
-      `${result.ok ? '可访问' : '站点返回错误'} · HTTP ${result.code} · ${result.ms} ms`;
-    entry.append(node('span', label, !result ? 'sub' : result.ok ? 'good' : 'bad'));
+    const entry = node('li');
+    const label = result ? probeLabel(result) : running ? '测试中…' : '待测试';
+    const status = !result ? 'sub' : result.ok ? 'good' : 'bad';
+    entry.append(node('span', name, 'probe-site'), node('span', label, `probe-result ${status}`));
     return entry;
   }));
 }
 
-byId('login-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const submit = event.target.querySelector('button');
-  submit.disabled = true;
-  byId('login-error').textContent = '';
-  try {
-    const data = Object.fromEntries(new FormData(event.target));
-    const result = await api('login', 'POST', data);
-    event.target.reset();
-    showDashboard(result.csrf);
-  } catch (error) {
-    byId('login-error').textContent = error.message;
-  } finally {
-    submit.disabled = false;
-  }
-});
+const brandHelp = byId('brand-help');
+brandHelp.addEventListener('click', () => brandHelp.focus());
+byId('history-previous').addEventListener('click', () => refreshHistory(historyPage - 1));
+byId('history-next').addEventListener('click', () => refreshHistory(historyPage + 1));
+
 byId('logout').addEventListener('click', async () => {
   try {
     await api('logout', 'POST');
-    state = null;
-    renderProbes();
+    clearClientResult();
     showLogin();
   } catch (error) { announce(error.message); }
 });
@@ -241,19 +341,149 @@ for (const button of buttons) {
     if (state) render();
   });
 }
-byId('refresh-cert').addEventListener('click', () => perform('certificates/refresh', null, '已请求刷新证书'));
+byId('refresh-cert').addEventListener('click', async event => {
+  const force = state.certificate.mode === 'letsencrypt';
+  if (force &&
+      !window.confirm('现在向证书机构申请新证书？这会占用签发额度，换证时会短暂断开代理会话。')) return;
+  const button = event.currentTarget;
+  button.dataset.busy = 'true';
+  button.disabled = true;
+  await perform('certificates/refresh', null, force ? '已请求强制续签' : '已请求重新导入');
+  delete button.dataset.busy;
+  button.disabled = Boolean(state?.certificate.running);
+});
+for (const button of familyButtons) {
+  button.addEventListener('click', async () => {
+    const family = button.dataset.family;
+    const enabled = !state.families[family];
+    button.dataset.busy = 'true';
+    button.disabled = true;
+    await perform(`proxy/families/${family}`, { enabled }, enabled ? `IPv${family} 接入已启用` : `IPv${family} 接入已关闭`);
+    delete button.dataset.busy;
+    if (state) render();
+  });
+}
 byId('clear').addEventListener('click', () => {
   if (window.confirm('清空累计流量和最近 60 分钟的统计？')) perform('traffic/clear', null, '流量统计已清空');
+});
+byId('storage-cleanup').addEventListener('click', async event => {
+  if (!window.confirm('清空当前及已轮转的服务日志？')) return;
+  const button = event.currentTarget;
+  button.dataset.busy = 'true';
+  button.disabled = true;
+  try {
+    renderStorage(await api('storage/cleanup', 'POST'));
+    announce('已清理服务日志');
+  } catch (error) {
+    announce(error.message);
+  } finally {
+    delete button.dataset.busy;
+    await poll();
+    button.disabled = !state?.storage;
+  }
 });
 byId('block-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (await block(byId('network').value.trim())) event.target.reset();
 });
-byId('probe').addEventListener('click', async event => {
-  const button = event.currentTarget;
-  button.disabled = true;
-  if (!await perform('probes', null, '已开始连通性测试')) button.disabled = false;
+byId('probe').addEventListener('click', async () => {
+  probePending = true;
+  renderProbeControls();
+  try {
+    await perform('probes', null, '已开始连通性测试');
+  } finally {
+    probePending = false;
+    renderProbeControls();
+  }
 });
+byId('domain-probe').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (byId('probe-domain-submit').disabled) return;
+  const domain = byId('probe-domain').value.trim();
+  const output = byId('probe-domain-result');
+  output.className = 'sub';
+  output.textContent = `正在通过代理测试 ${domain}…`;
+  probePending = true;
+  renderProbeControls();
+  try {
+    const result = await api('probes/domain', 'POST', { domain });
+    output.className = result.ok ? 'sub good' : 'sub bad';
+    output.textContent = `${result.name} · ${probeLabel(result)}`;
+  } catch (error) {
+    output.className = 'sub bad';
+    output.textContent = error.message;
+  } finally {
+    probePending = false;
+    await poll();
+    renderProbeControls();
+  }
+});
+
+function clearClientResult() {
+  byId('client-result').hidden = true;
+  byId('client-json-result').hidden = true;
+  byId('client-link').value = '';
+  byId('client-json').value = '';
+  byId('client-qr').removeAttribute('src');
+  byId('client-error').textContent = '';
+  createClient.textContent = ['linux', 'windows'].includes(byId('client').value) ? '生成配置' : '生成二维码';
+}
+
+clientForm.addEventListener('change', clearClientResult);
+clientForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  clearClientResult();
+  const data = Object.fromEntries(new FormData(clientForm));
+  createClient.disabled = true;
+  addressSelect.disabled = true;
+  byId('client').disabled = true;
+  try {
+    const { qr, url, config } = await api('client-config', 'POST', data);
+    if (config) {
+      byId('client-json').value = config;
+      byId('linux-steps').hidden = data.client !== 'linux';
+      byId('windows-steps').hidden = data.client !== 'windows';
+      byId('client-json-result').hidden = false;
+      return;
+    }
+    const image = byId('client-qr');
+    image.hidden = !qr;
+    if (qr) image.src = 'data:image/png;base64,' + qr;
+    byId('client-link').value = url;
+    byId('client-hint').textContent = !qr ? '链接过长，请复制后导入。' : data.client === 'shadowrocket'
+      ? '用 Shadowrocket 扫码，也可以从剪贴板导入。' : '用 v2rayN 扫屏幕二维码，也可以从剪贴板批量导入 URL。';
+    byId('client-result').hidden = false;
+  } catch (error) {
+    byId('client-error').textContent = error.message;
+  } finally {
+    createClient.disabled = !addressSelect.options.length;
+    addressSelect.disabled = false;
+    byId('client').disabled = false;
+  }
+});
+async function copyField(field, label) {
+  try {
+    await navigator.clipboard.writeText(field.value);
+    announce(`${label}已复制`);
+  } catch {
+    field.focus();
+    field.select();
+    announce(`${label}已选中，请使用系统复制快捷键`);
+  }
+}
+byId('client-copy').addEventListener('click', () => copyField(byId('client-link'), '链接'));
+byId('client-json-copy').addEventListener('click', () => copyField(byId('client-json'), '配置'));
+byId('client-json-download').addEventListener('click', () => {
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(new Blob([byId('client-json').value], { type: 'application/json' }));
+  link.href = url;
+  link.download = 'trojan-client.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
 window.addEventListener('resize', renderChart);
+window.addEventListener('hashchange', openSection);
+window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
 renderProbes();
 api('session').then(result => showDashboard(result.csrf)).catch(showLogin);

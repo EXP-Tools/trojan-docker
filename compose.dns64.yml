@@ -1,0 +1,7 @@
+services:
+  gateway:
+    dns:
+      - "${DNS64_PRIMARY:-2a01:4ff:f0:9876::1}"
+      - "${DNS64_SECONDARY:-2a00:1098:2c::1}"
+    environment:
+      PREFER_IPV6: ${PREFER_IPV6:-1}

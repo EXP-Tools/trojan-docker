@@ -3,15 +3,19 @@ import ipaddress
 import itertools
 import json
 import logging
+import socket
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from certificates import RUN, STATE, TLS, command
+from storage import logged_process
 
 BASE = Path("/opt/gateway")
 SERVER_PORT = 1443
 RELAY_PORT = 4443
 SOCKS_PORT = 1080
+NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
 SITES = {
     "Google": "https://www.google.com/generate_204",
     "GitHub": "https://github.com/",
@@ -53,15 +57,48 @@ async def wait_for_port(port, process):
     raise RuntimeError(f"进程未能监听端口 {port}")
 
 
+async def public_probe_addresses(domain):
+    try:
+        records = await asyncio.wait_for(asyncio.get_running_loop().getaddrinfo(
+            domain + ".", 443, type=socket.SOCK_STREAM,
+        ), 4)
+    except socket.gaierror as error:
+        raise ValueError("无法解析该域名。") from error
+    except TimeoutError as error:
+        raise ValueError("域名解析超时。") from error
+
+    addresses = []
+    for family, _, _, _, sockaddr in records:
+        if family not in (socket.AF_INET, socket.AF_INET6):
+            continue
+        address = ipaddress.ip_address(sockaddr[0])
+        if isinstance(address, ipaddress.IPv6Address):
+            if address.scope_id or address.sixtofour or address.teredo:
+                continue
+            address = address.ipv4_mapped or address
+        eligibility = ipaddress.IPv4Address(int(address) & 0xffffffff) if address in NAT64_WELL_KNOWN else address
+        if eligibility.is_global and not eligibility.is_multicast and not eligibility.is_reserved and address not in addresses:
+            addresses.append(address)
+    if not addresses:
+        raise ValueError("该域名没有可测试的公网地址。")
+    first = addresses[0]
+    alternate = next((address for address in addresses[1:] if address.version != first.version), None)
+    return [first, alternate] if alternate is not None else addresses[:2]
+
+
 class Proxy:
-    def __init__(self, domain, password):
+    def __init__(self, domain, password, connection_history):
         self.domain = domain
         self.password = password
+        self.connection_history = connection_history
         self.process = None
         self.disabled = STATE / "proxy-disabled"
         self.desired = not self.disabled.exists()
+        self.family_path = STATE / "proxy-families.json"
+        self.families = set(json.loads(self.family_path.read_text())) if self.family_path.exists() else {4, 6}
         self.lock = asyncio.Lock()
         self.probe_task = None
+        self.domain_probe_task = None
         self.probe_results = {}
         self.probe_error = None
         self.sessions = {}
@@ -83,7 +120,7 @@ class Proxy:
     async def start(self):
         if self.online:
             return
-        self.process = await asyncio.create_subprocess_exec("trojan", "-c", self.config)
+        self.process = await logged_process("trojan", "-c", self.config)
         try:
             await wait_for_port(SERVER_PORT, self.process)
         except (RuntimeError, OSError):
@@ -137,6 +174,17 @@ class Proxy:
         for session_id in self.sessions:
             self.disconnected(session_id)
 
+    def change_family(self, family, enabled):
+        updated = self.families | {family} if enabled else self.families - {family}
+        pending = self.family_path.with_suffix(".tmp")
+        pending.write_text(json.dumps(sorted(updated)), encoding="utf-8")
+        pending.replace(self.family_path)
+        self.families = updated
+        if not enabled:
+            for session_id, session in self.sessions.items():
+                if session["family"] == family:
+                    self.disconnected(session_id)
+
     def change_block(self, value, block):
         network = ipaddress.ip_network(value.strip(), strict=False)
         updated = self.blocked.copy()
@@ -169,6 +217,7 @@ class Proxy:
         return {
             "online": self.online,
             "desired": self.desired,
+            "families": {family: family in self.families for family in (4, 6)},
             "traffic": self.total,
             "since": self.since,
             "history": [self.minutes.get(key, {"up": 0, "down": 0})
@@ -178,6 +227,7 @@ class Proxy:
             "blocked": sorted(map(str, self.blocked)),
             "probes": {
                 "running": self.probes_running,
+                "busy": self.probes_busy,
                 "results": list(self.probe_results.values()),
                 "error": self.probe_error,
             },
@@ -186,14 +236,17 @@ class Proxy:
     async def relay(self, reader, writer):
         ip = writer.get_extra_info("peername")[0]
         address = ipaddress.ip_address(ip)
-        if (not self.online or len(self.sessions) >= 512
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
+        if (not self.online or address.version not in self.families or len(self.sessions) >= 512
                 or any(address in network for network in self.blocked)):
             writer.close()
             return
         session_id = next(self.ids)
-        session = {"id": session_id, "ip": ip, "at": time.time(),
+        session = {"id": session_id, "ip": str(address), "family": address.version, "at": time.time(),
                    "up": 0, "down": 0, "task": asyncio.current_task()}
         self.sessions[session_id] = session
+        self.connection_history.record(address)
         upstream = None
         tasks = []
 
@@ -226,28 +279,32 @@ class Proxy:
     def probes_running(self):
         return self.probe_task is not None and not self.probe_task.done()
 
+    @property
+    def probes_busy(self):
+        return self.probes_running or (self.domain_probe_task is not None and not self.domain_probe_task.done())
+
     def request_probes(self):
         self.probe_results.clear()
         self.probe_error = None
         self.probe_task = asyncio.create_task(self.probes())
 
-    async def probes(self):
+    def request_domain_probe(self, domain):
+        self.domain_probe_task = asyncio.create_task(self.domain_probe(domain))
+        return self.domain_probe_task
+
+    @asynccontextmanager
+    async def probe_client(self):
         ca = RUN / "probe-ca.pem"
         path = RUN / "client.json"
         process = None
-        concurrency = asyncio.Semaphore(3)
-
-        async def check(name, url):
-            async with concurrency:
-                self.probe_results[name] = await self.probe(name, url)
-
         try:
             ca.write_bytes(Path("/etc/ssl/certs/ca-certificates.crt").read_bytes()
                            + b"\n" + (TLS / "fullchain.pem").read_bytes())
             config = {
                 "run_type": "client",
                 "local_addr": "127.0.0.1", "local_port": SOCKS_PORT,
-                "remote_addr": "127.0.0.1", "remote_port": RELAY_PORT,
+                "remote_addr": "127.0.0.1" if 4 in self.families else "::1",
+                "remote_port": RELAY_PORT,
                 "password": [self.password], "log_level": 2,
                 "ssl": {
                     "verify": True, "verify_hostname": True, "sni": self.domain,
@@ -256,27 +313,54 @@ class Proxy:
             }
             path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
             path.chmod(0o600)
-            process = await asyncio.create_subprocess_exec("trojan", "-c", path)
+            process = await logged_process("trojan", "-c", path)
             await wait_for_port(SOCKS_PORT, process)
-            await asyncio.gather(*(check(name, url) for name, url in SITES.items()))
-        except (OSError, RuntimeError, TimeoutError) as error:
-            logging.warning("Could not run the connectivity checks: %s", error)
-            self.probe_error = "无法运行连通性测试，请查看容器日志。"
+            yield
         finally:
             await stop_process(process)
             path.unlink(missing_ok=True)
             ca.unlink(missing_ok=True)
 
-    async def probe(self, name, url):
-        start = time.monotonic()
+    async def probes(self):
+        concurrency = asyncio.Semaphore(3)
+
+        async def check(name, url):
+            async with concurrency:
+                self.probe_results[name] = await self.probe(name, url)
+
         try:
-            code = int(await command(
-                "curl", "--silent", "--show-error", "--output", "/dev/null",
-                "--connect-timeout", "15", "--max-time", "22",
-                "--noproxy", "", "--socks5-hostname", f"127.0.0.1:{SOCKS_PORT}",
-                "--write-out", "%{http_code}", url, timeout=24,
-            ))
-        except (OSError, RuntimeError, TimeoutError, ValueError):
-            code = 0
+            async with self.probe_client():
+                await asyncio.gather(*(check(name, url) for name, url in SITES.items()))
+        except (OSError, RuntimeError, TimeoutError) as error:
+            logging.warning("Could not run the connectivity checks: %s", error)
+            self.probe_error = "无法运行连通性测试，请查看容器日志。"
+
+    async def domain_probe(self, domain):
+        addresses = await public_probe_addresses(domain)
+        async with self.probe_client():
+            return await self.probe(domain, f"https://{domain}/", addresses)
+
+    async def probe(self, name, url, addresses=None):
+        start = time.monotonic()
+        code = 0
+        for address in addresses or (None,):
+            connect = []
+            limit = 22
+            if address is not None:
+                # Pin the checked destination without changing the HTTPS host or SNI.
+                peer = f"[{address}]" if address.version == 6 else str(address)
+                connect = ["--connect-to", f"::{peer}:443"]
+                limit = 7
+            try:
+                code = int(await command(
+                    "curl", "--disable", "--silent", "--show-error", "--output", "/dev/null",
+                    "--connect-timeout", str(min(15, limit)), "--max-time", str(limit),
+                    "--noproxy", "", "--socks5-hostname", f"127.0.0.1:{SOCKS_PORT}",
+                    *connect, "--write-out", "%{http_code}", url, timeout=limit + 1,
+                ))
+            except (OSError, RuntimeError, TimeoutError, ValueError):
+                continue
+            if code:
+                break
         return {"name": name, "code": code, "ok": 200 <= code < 400,
                 "ms": round((time.monotonic() - start) * 1000)}

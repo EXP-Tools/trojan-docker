@@ -1,0 +1,140 @@
+:root {
+  color-scheme: light;
+  --paper: #f8f6f4;
+  --card: #fffefd;
+  --ink: #26232a;
+  --rule: #e5e0e3;
+  --accent: #38323b;
+  font: 15px/1.58 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: var(--paper); }
+.cover {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  min-height: 100vh;
+  min-height: 100svh;
+}
+.cover-art { position: relative; min-height: 100%; background: #e8e3e5; }
+.cover-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 19%;
+}
+.paper {
+  position: relative;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 650px;
+  padding: 85px clamp(24px, 4.2vw, 65px);
+  background: radial-gradient(circle, #e4dee4 0.65px, transparent .75px) 0 0 / 15px 15px, var(--paper);
+}
+.word-cloud {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  user-select: none;
+  color: #8d848e;
+}
+.word-cloud span {
+  position: absolute;
+  font-size: clamp(12px, 1.3vw, 21px);
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: .65;
+}
+.word-cloud span:nth-child(1) { top: 9%; left: 10%; transform: rotate(-10deg); font-size: clamp(15px, 2.15vw, 32px); }
+.word-cloud span:nth-child(2) { top: 6%; right: 11%; transform: rotate(12deg); opacity: .44; }
+.word-cloud span:nth-child(3) { top: 18%; right: 10%; transform: rotate(8deg); font-size: clamp(14px, 1.75vw, 27px); }
+.word-cloud span:nth-child(4) { top: 20%; left: 5%; transform: rotate(-6deg); opacity: .5; }
+.word-cloud span:nth-child(5) { top: 41%; right: 3%; transform: rotate(87deg); opacity: .52; }
+.word-cloud span:nth-child(6) { bottom: 38%; left: 2%; transform: rotate(-90deg); opacity: .5; }
+.word-cloud span:nth-child(7) { bottom: 18%; left: 8%; transform: rotate(-9deg); }
+.word-cloud span:nth-child(8) { bottom: 11%; right: 9%; transform: rotate(8deg); font-size: clamp(15px, 2.2vw, 34px); opacity: .72; }
+.word-cloud span:nth-child(9) { bottom: 6%; left: 11%; transform: rotate(5deg); opacity: .47; }
+.word-cloud span:nth-child(10) { bottom: 22%; right: 5%; transform: rotate(-5deg); opacity: .48; }
+.sign-in {
+  width: min(390px, 100%);
+  padding: clamp(24px, 3.4vw, 44px);
+  border: 1px solid var(--rule);
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: 0 15px 45px #30243114;
+}
+.mark {
+  width: 33px;
+  height: 33px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 13px;
+  border: 1px solid #dcd5dc;
+  border-radius: 50%;
+  color: var(--accent);
+  line-height: 1;
+}
+h1 {
+  margin: 0 0 23px;
+  font: 700 clamp(25px, 3vw, 38px)/1.22 "Songti SC", "Noto Serif CJK SC", SimSun, serif;
+  letter-spacing: .06em;
+}
+form { display: grid; gap: 14px; }
+label { display: grid; gap: 5px; font-weight: 600; }
+input, button { font: inherit; }
+input {
+  width: 100%;
+  min-width: 0;
+  height: 45px;
+  padding: 9px 12px;
+  border: 1px solid #d7d1d7;
+  border-radius: 8px;
+  color: var(--ink);
+  background: #fdfbfc;
+}
+button {
+  min-height: 45px;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 8px;
+  color: white;
+  background: var(--accent);
+  font-weight: 700;
+  cursor: pointer;
+}
+button:hover { background: #231f25; }
+button:disabled { opacity: .6; cursor: wait; }
+:focus-visible { outline: 3px solid #987991; outline-offset: 2px; }
+#login-error { margin: 0; color: #9c274c; font-size: 13px; }
+#login-error:empty { display: none; }
+@media (max-width: 720px),
+  (max-width: 900px) and (orientation: portrait) and (pointer: coarse),
+  (max-width: 960px) and (max-height: 480px) and (pointer: coarse) {
+  .cover { grid-template-columns: minmax(0, 1fr); }
+  .cover-art, .paper { grid-area: 1 / 1; }
+  .cover-art { min-height: 0; }
+  .cover-art img { object-position: center 20%; }
+  .paper {
+    min-height: 0;
+    padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+      max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+    background: none;
+  }
+  .sign-in {
+    width: min(340px, 100%);
+    margin-block-start: clamp(0px, 12svh - 48px, 56px);
+    padding: 23px 24px;
+    border-radius: 16px;
+    background: #fffefdf5;
+  }
+  h1 { margin-bottom: 18px; }
+  input { font-size: 16px; }
+  .mark { display: none; }
+  .word-cloud { display: none; }
+}

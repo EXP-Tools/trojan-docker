@@ -35,11 +35,15 @@ async def command(*args, timeout=15):
 
 
 class Certificates:
-    def __init__(self, domain, mode, email):
+    def __init__(self, domain, mode, email, addresses=()):
         self.domain = domain
         self.mode = mode
         self.email = email
-        self.live = STATE / "acme" / "live" / domain
+        self.addresses = addresses if not domain else ()
+        self.client_name = domain or self.addresses[0]
+        self.cert_name = domain or "gateway-ip"
+        self.live = STATE / "acme" / "live" / self.cert_name
+        self.renew_window = (2 if self.addresses else 30) * 86400
         self.current = None
         self.task = None
         self.result = None
@@ -48,8 +52,12 @@ class Certificates:
         cert, key = (directory / name for name in CERT_FILES)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(cert, key, password=lambda: b"")
-        await command("openssl", "verify", "-partial_chain", "-purpose", "sslserver",
-                      "-verify_hostname", self.domain, "-trusted", cert, cert)
+        verification = [("-verify_ip", ip) for ip in self.addresses]
+        if self.domain:
+            verification.append(("-verify_hostname", self.domain))
+        for option, identifier in verification:
+            await command("openssl", "verify", "-partial_chain", "-purpose", "sslserver",
+                          option, identifier, "-trusted", cert, cert)
         expiry = await command("openssl", "x509", "-in", cert, "-noout", "-enddate")
         return {
             "directory": directory,
@@ -97,12 +105,13 @@ class Certificates:
             except (OSError, ValueError, RuntimeError, TimeoutError) as error:
                 logging.warning("Cannot load %s certificate: %s", label, error)
         if self.current is None:
+            san = f"DNS:{self.domain}" if self.domain else ",".join(f"IP:{ip}" for ip in self.addresses)
             with tempfile.TemporaryDirectory(prefix="bootstrap-", dir=RUN) as directory:
                 temp = Path(directory)
                 await command("openssl", "req", "-x509", "-newkey", "ec",
                               "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
-                              "-days", "30", "-subj", f"/CN={self.domain}",
-                              "-addext", f"subjectAltName=DNS:{self.domain}",
+                              "-days", "30", "-subj", "/CN=trojan-gateway",
+                              "-addext", f"subjectAltName={san}",
                               "-keyout", temp / CERT_FILES[1], "-out", temp / CERT_FILES[0])
                 self.current = await self.stage(temp, "bootstrap")
         self.switch(self.current)
@@ -114,27 +123,37 @@ class Certificates:
     def status(self):
         return {
             "mode": self.mode,
+            "identifiers": [self.domain] if self.domain else list(self.addresses),
+            "renew_window_days": self.renew_window // 86400,
             "source": self.current["source"],
             "expires": self.current["expires"],
             "running": self.task is not None and not self.task.done(),
             "result": self.result,
         }
 
-    def request(self, reload_services):
+    def request(self, reload_services, *, force=False):
         if self.task is not None and not self.task.done():
             return False
-        self.task = asyncio.create_task(self.refresh(reload_services))
+        self.task = asyncio.create_task(self.refresh(reload_services, force=force))
         return True
 
-    async def refresh(self, reload_services):
+    async def refresh(self, reload_services, *, force=False):
         try:
             if self.mode == "letsencrypt":
+                identifiers = ["-d", self.domain]
+                if self.addresses:
+                    identifiers = ["--required-profile", "shortlived"]
+                    for ip in self.addresses:
+                        identifiers.extend(("--ip-address", ip))
+                registration = ["-m", self.email] if self.email else ["--register-unsafely-without-email"]
                 with tempfile.TemporaryDirectory(prefix="acme-", dir=RUN) as directory:
                     temp = Path(directory)
                     await command(
-                        "certbot", "certonly", "--non-interactive", "--agree-tos",
-                        "--webroot", "--webroot-path", CHALLENGE, "--keep-until-expiring",
-                        "--cert-name", self.domain, "-d", self.domain, "-m", self.email,
+                        "/opt/certbot/bin/certbot", "certonly", "--non-interactive", "--agree-tos",
+                        "--webroot", "--webroot-path", CHALLENGE,
+                        "--force-renewal" if force else "--keep-until-expiring",
+                        "--renew-with-new-domains", "--cert-name", self.cert_name,
+                        *identifiers, *registration,
                         "--config-dir", STATE / "acme", "--work-dir", temp / "work",
                         "--logs-dir", temp / "logs", timeout=240,
                     )
