@@ -2,3 +2,16 @@
 .demo-login-note { margin: -8px 0 16px; color: #655e68; font-size: 13px; }
 .demo-login-note a { color: #563f52; }
 .demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 20px; padding: 8px 14px; border: 1px solid #e5e0e3; border-radius: 8px; background: #f1e9ef; color: #563f52; font-size: 13px; }
+.demo-github-link { display: inline-flex; align-items: center; min-height: 32px; padding: 0 9px; border: 1px solid #d4c8d2; border-radius: 6px; font-size: 13px; font-weight: 650; text-decoration: none; white-space: nowrap; }
+.demo-github-home { position: absolute; z-index: 2; top: max(14px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); color: #38323b; background: #fffefd; }
+.demo-github-home:hover { background: #f1e9ef; }
+.bar-actions .demo-github-link { color: white; }
+.bar-actions .demo-github-link:hover { background: #514653; }
+@media (max-width: 380px) {
+  [data-demo-page="panel"] .bar { gap: 6px; padding-inline: 10px; }
+  [data-demo-page="panel"] .bar-brand { gap: 5px; }
+  [data-demo-page="panel"] .brand { font-size: 15px; letter-spacing: 0; }
+  [data-demo-page="panel"] .bar-actions { gap: 4px; }
+  [data-demo-page="panel"] .bar-actions button { padding-inline: 5px; }
+  .bar-actions .demo-github-link { padding-inline: 6px; font-size: 12px; }
+}

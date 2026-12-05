@@ -6,6 +6,14 @@ const source = new URL(panel ? 'nginx/admin/index.html' : 'nginx/login/index.htm
 const nativeFetch = window.fetch.bind(window);
 const demo = installDemoApi(root, nativeFetch);
 
+function githubLink(view) {
+  const link = view.createElement('a');
+  link.className = 'demo-github-link';
+  link.href = 'https://github.com/EXP-Tools/trojan-docker';
+  link.textContent = '返回 GitHub';
+  return link;
+}
+
 function prepareLogin(view) {
   const form = view.querySelector('#login-form');
   form.elements.username.value = demo.credentials.username;
@@ -21,9 +29,16 @@ function prepareLogin(view) {
   readme.textContent = '查看部署说明';
   note.append(readme);
   form.before(note);
+  const link = githubLink(view);
+  link.classList.add('demo-github-home');
+  view.body.prepend(link);
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  return submit;
 }
 
 function preparePanel(view) {
+  view.querySelector('.bar-actions').append(githubLink(view));
   const banner = view.createElement('div');
   banner.className = 'demo-banner';
   banner.append('交互演示 · 操作仅影响当前浏览器标签页的示例数据。');
@@ -49,8 +64,8 @@ async function mount() {
   for (const image of view.querySelectorAll('img[src]')) {
     image.src = new URL(image.getAttribute('src'), source).href;
   }
+  const submit = panel ? null : prepareLogin(view);
   if (panel) preparePanel(view);
-  else prepareLogin(view);
   document.title = `${view.title} · 交互演示`;
   const css = document.createElement('link');
   css.rel = 'stylesheet';
@@ -63,6 +78,7 @@ async function mount() {
   document.body.replaceChildren(...view.body.children);
   const script = document.createElement('script');
   script.src = new URL(view.querySelector('script[src]').getAttribute('src'), source).href;
+  if (submit) script.addEventListener('load', () => { submit.disabled = false; }, { once: true });
   script.addEventListener('error', showLoadError, { once: true });
   document.body.append(script);
 }
