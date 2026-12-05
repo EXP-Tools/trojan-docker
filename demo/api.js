@@ -1,6 +1,7 @@
 const credentials = { username: 'admin', password: '123456' };
 const address = 'demo.example';
 const sessionToken = 'local-demo';
+const sampleCities = { '2001:db8::42': '上海', '192.0.2.18': '新加坡', '203.0.113.24': '纽约', '198.51.100.9': '东京' };
 const day = 86400;
 const now = () => Math.floor(Date.now() / 1000);
 const sampleResources = {
@@ -139,7 +140,8 @@ export function installDemoApi(root, nativeFetch) {
       if (route === 'proxy/users') return json({ users: state.users });
       if (route === 'connections/history') {
         const blocked = state.blocked.map(parseNetwork);
-        const items = state.peers.map(peer => ({ ...peer, blocked: blocked.some(network => covers(network, parseNetwork(peer.ip))) }));
+        const items = state.peers.map(peer => ({ ...peer, city: sampleCities[peer.ip],
+          blocked: blocked.some(network => covers(network, parseNetwork(peer.ip))) }));
         return json({ items, page: 1, pages: 1, total: items.length });
       }
       return error('演示接口不存在。', 404);

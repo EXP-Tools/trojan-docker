@@ -147,9 +147,10 @@ async function refreshHistory(page = historyPage) {
     const data = await api(`connections/history?page=${page}`);
     historyPage = data.page;
     byId('history-total').textContent = `${data.total} 个 IP`;
-    const rows = data.items.map(({ ip, at, count, location, blocked }) => {
+    const rows = data.items.map(({ ip, at, count, location, city, blocked }) => {
       const row = node('tr');
       const region = /^[A-Z]{2}$/.test(location) ? regionNames?.of(location) || location : location;
+      const place = [region, city].filter(Boolean).join(' · ');
       const controls = node('td');
       if (blocked) {
         controls.append(node('span', '已封禁', 'sub'));
@@ -167,7 +168,7 @@ async function refreshHistory(page = historyPage) {
         controls.append(button);
       }
       row.append(node('td', ip, 'mono'), node('td', formatTime(at)),
-        node('td', count.toLocaleString('zh-CN'), 'mono'), node('td', region || '暂无数据'), controls);
+        node('td', count.toLocaleString('zh-CN'), 'mono'), node('td', place || '暂无数据'), controls);
       return row;
     });
     if (!rows.length) {
