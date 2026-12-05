@@ -8,6 +8,14 @@
 
 运行 `python3 bin/deploy.py` 完成交互式部署，打开命令行给出的管理地址，在「客户端配置」中创建、冻结或删除代理用户，并按用户导出二维码和客户端配置。
 
+## 界面截图
+
+以下为在线演示界面，使用示例数据。
+
+![海伦的秘密花园登录页](docs/screenshots/login.jpg)
+
+![代理概况，显示流量、会话及 CPU、内存和磁盘使用率](docs/screenshots/dashboard.png)
+
 ## 海伦的名字由来
 
 登录页的「海伦」取自希腊神话中的特洛伊的海伦，呼应项目使用的 Trojan 协议。[Getty 图像志中的海伦](https://www.getty.edu/cona/CONAIconographyRecord.aspx?iconid=901001020)

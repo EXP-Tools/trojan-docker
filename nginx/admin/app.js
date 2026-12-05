@@ -253,14 +253,16 @@ function render() {
 }
 
 function renderResources(resources) {
-  for (const [id, percent] of [['cpu', resources?.cpu_percent], ['disk', resources?.disk?.percent]]) {
+  const memory = resources?.memory;
+  const disk = resources?.disk;
+  for (const [id, percent] of [['cpu', resources?.cpu_percent], ['memory', memory?.percent], ['disk', disk?.percent]]) {
     const available = Number.isFinite(percent);
     byId(`${id}-percent`).textContent = available ? `${percent}%` : '—';
     const meter = byId(`${id}-meter`);
     meter.hidden = !available;
     if (available) meter.value = percent;
   }
-  const disk = resources?.disk;
+  byId('memory-capacity').textContent = memory ? `已用 ${size(memory.used_bytes)} / ${size(memory.total_bytes)}` : '';
   byId('disk-capacity').textContent = disk ? `服务数据卷所在文件系统 · 已用 ${size(disk.used_bytes)} / ${size(disk.total_bytes)}` : '';
 }
 

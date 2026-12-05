@@ -71,6 +71,12 @@
               <meter id="cpu-meter" min="0" max="100" value="0" hidden></meter>
             </div>
             <div class="resource-metric">
+              <label class="label" for="memory-meter">宿主机内存使用率</label>
+              <strong class="mono" id="memory-percent">—</strong>
+              <meter id="memory-meter" min="0" max="100" value="0" hidden></meter>
+              <p class="sub" id="memory-capacity"></p>
+            </div>
+            <div class="resource-metric">
               <label class="label" for="disk-meter">磁盘使用率</label>
               <strong class="mono" id="disk-percent">—</strong>
               <meter id="disk-meter" min="0" max="100" value="0" hidden></meter>

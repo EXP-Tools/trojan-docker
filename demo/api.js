@@ -3,7 +3,11 @@ const address = 'demo.example';
 const sessionToken = 'local-demo';
 const day = 86400;
 const now = () => Math.floor(Date.now() / 1000);
-const sampleResources = { cpu_percent: 14.3, disk: { used_bytes: 3 * 1024 ** 3, total_bytes: 10 * 1024 ** 3, percent: 30 } };
+const sampleResources = {
+  cpu_percent: 14.3,
+  memory: { used_bytes: 304 * 1024 ** 2, total_bytes: 512 * 1024 ** 2, percent: 59.4 },
+  disk: { used_bytes: 3 * 1024 ** 3, total_bytes: 10 * 1024 ** 3, percent: 30 },
+};
 const sampleUsers = () => [{ id: 'default', name: '示例用户', frozen: false }];
 const siteResults = [
   ['Google', 204, 142], ['GitHub', 200, 286], ['ChatGPT', 200, 318], ['Claude', 403, 110],
@@ -76,7 +80,7 @@ export function installDemoApi(root, nativeFetch) {
   const store = data => sessionStorage.setItem(key, JSON.stringify(data));
   const read = () => {
     const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
-    return saved ? { resources: sampleResources, users: sampleUsers(), ...saved } : samples();
+    return saved ? { users: sampleUsers(), ...saved, resources: { ...sampleResources, ...saved.resources } } : samples();
   };
   let qrData;
 

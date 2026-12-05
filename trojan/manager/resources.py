@@ -44,4 +44,24 @@ class HostResources:
                         "percent": round(100 * usage.used / usage.total, 1)}
         except OSError:
             pass
-        return {"cpu_percent": self.sample_cpu(), "disk": disk}
+        return {"cpu_percent": self.sample_cpu(), "memory": self.sample_memory(), "disk": disk}
+
+    @staticmethod
+    def sample_memory():
+        counters = {}
+        try:
+            with Path("/proc/meminfo").open(encoding="ascii") as stats:
+                for line in stats:
+                    name, _, value = line.partition(":")
+                    if name in {"MemTotal", "MemAvailable"}:
+                        counters[name] = int(value.split()[0]) * 1024
+                    if len(counters) == 2:
+                        break
+        except (OSError, ValueError, IndexError):
+            return None
+        total = counters.get("MemTotal", 0)
+        available = counters.get("MemAvailable", -1)
+        if total <= 0 or not 0 <= available <= total:
+            return None
+        used = total - available
+        return {"used_bytes": used, "total_bytes": total, "percent": round(100 * used / total, 1)}
