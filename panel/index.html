@@ -15,5 +15,19 @@
     <p><a href="../">返回演示登录</a></p>
     <noscript>请启用 JavaScript 以运行交互演示。</noscript>
   </main>
+  <template id="demo-upgrade">
+    <details class="demo-upgrade">
+      <summary>新版功能和镜像更新</summary>
+      <ul>
+        <li>在<a href="#clients">客户端配置</a>的「客户端接入」中切换 IPv4、IPv6。</li>
+        <li>打开<a href="#connections">连接会话</a>，最近 7 天接入 IP 显示国家或地区和城市。</li>
+      </ul>
+      <p>已有 Docker Hub 部署请在原目录把 <code>compose.hub.yml</code> 中 <code>services.gateway.image</code> 改为 <code>expm02/trojan-docker:latest</code>，沿用原项目名、配置和状态卷。</p>
+      <pre><code>docker compose -f compose.hub.yml pull gateway
+docker compose -f compose.hub.yml up -d --no-build --wait gateway
+docker compose -f compose.hub.yml ps gateway</code></pre>
+      <a href="https://github.com/EXP-Tools/trojan-docker/wiki#已有部署升级-docker-hub-镜像">查看完整更新步骤</a>
+    </details>
+  </template>
 </body>
 </html>

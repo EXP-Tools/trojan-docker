@@ -50,6 +50,8 @@ function preparePanel(view) {
     window.location.reload();
   });
   banner.append(reset);
+  const upgrade = document.querySelector('#demo-upgrade');
+  if (upgrade) banner.append(upgrade.content.cloneNode(true));
   view.querySelector('#dashboard').prepend(banner);
 }
 

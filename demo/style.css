@@ -2,6 +2,11 @@
 .demo-login-note { margin: -8px 0 16px; color: #655e68; font-size: 13px; }
 .demo-login-note a { color: #563f52; }
 .demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 20px; padding: 8px 14px; border: 1px solid #e5e0e3; border-radius: 8px; background: #f1e9ef; color: #563f52; font-size: 13px; }
+.demo-upgrade { flex: 0 0 100%; min-width: 0; }
+.demo-upgrade summary { cursor: pointer; font-weight: 650; }
+.demo-upgrade ul { padding-inline-start: 1.4em; }
+.demo-upgrade pre { margin-block: 8px; padding: 8px; overflow-x: auto; background: #fffefd; }
+.demo-upgrade a { color: inherit; }
 .demo-github-link { display: inline-flex; align-items: center; min-height: 32px; padding: 0 9px; border: 1px solid #d4c8d2; border-radius: 6px; font-size: 13px; font-weight: 650; text-decoration: none; white-space: nowrap; }
 .demo-github-home { position: absolute; z-index: 2; top: max(14px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); color: #38323b; background: #fffefd; }
 .demo-github-home:hover { background: #f1e9ef; }
