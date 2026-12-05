@@ -13,9 +13,11 @@ from proxy_users import write_private_json
 from storage import logged_process
 
 BASE = Path("/opt/gateway")
+TROJAN_SERVER = "trojan-gateway"
 SERVER_PORT = 1443
 RELAY_PORT = 4443
 SOCKS_PORT = 1080
+PEER_METADATA_SIZE = 24
 NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
 SITES = {
     "Google": "https://www.google.com/generate_204",
@@ -123,7 +125,7 @@ class Proxy:
     async def start(self):
         if self.online:
             return
-        self.process = await logged_process("trojan", "-c", self.config)
+        self.process = await logged_process(TROJAN_SERVER, "-c", self.config, consume_stdout=self.established_connections)
         try:
             await wait_for_port(SERVER_PORT, self.process)
         except (RuntimeError, OSError):
@@ -146,7 +148,7 @@ class Proxy:
     async def reload(self):
         async with self.lock:
             if self.desired:
-                await command("trojan", "-t", "-c", self.config)
+                await command(TROJAN_SERVER, "-t", "-c", self.config)
                 await self.restart()
 
     async def restart(self):
@@ -164,7 +166,7 @@ class Proxy:
             self.write_config(candidate)
             restarting = False
             try:
-                await command("trojan", "-t", "-c", self.config)
+                await command(TROJAN_SERVER, "-t", "-c", self.config)
                 if self.desired:
                     restarting = True
                     await self.restart()
@@ -250,8 +252,8 @@ class Proxy:
             "since": self.since,
             "history": [self.minutes.get(key, {"up": 0, "down": 0})
                         for key in range(minute - 59, minute + 1)],
-            "sessions": [{key: value for key, value in session.items() if key != "task"}
-                         for session in self.sessions.values()],
+            "sessions": [{key: value for key, value in session.items() if key not in {"task", "established"}}
+                         for session in self.sessions.values() if session.get("established")],
             "blocked": sorted(map(str, self.blocked)),
             "probes": {
                 "running": self.probes_running,
@@ -260,6 +262,22 @@ class Proxy:
                 "error": self.probe_error,
             },
         }
+
+    async def established_connections(self, reader):
+        while True:
+            try:
+                metadata = await reader.readexactly(PEER_METADATA_SIZE)
+            except asyncio.IncompleteReadError:
+                return
+            session_id = int.from_bytes(metadata[:8], "big")
+            ipv6 = ipaddress.IPv6Address(metadata[8:])
+            address = ipv6.ipv4_mapped or ipv6
+            if address.is_loopback:
+                continue
+            session = self.sessions.get(session_id)
+            if session is not None:
+                session["established"] = True
+            self.connection_history.record(address)
 
     async def relay(self, reader, writer):
         ip = writer.get_extra_info("peername")[0]
@@ -274,7 +292,6 @@ class Proxy:
         session = {"id": session_id, "ip": str(address), "family": address.version, "at": time.time(),
                    "up": 0, "down": 0, "task": asyncio.current_task()}
         self.sessions[session_id] = session
-        self.connection_history.record(address)
         upstream = None
         tasks = []
 
@@ -289,6 +306,10 @@ class Proxy:
             incoming, upstream = await asyncio.wait_for(
                 asyncio.open_connection("127.0.0.1", SERVER_PORT), 3
             )
+            # Only the local relay adds the session ID and IPv6 or IPv4-mapped peer address.
+            peer = b"\0" * 10 + b"\xff\xff" + address.packed if address.version == 4 else address.packed
+            upstream.write(session_id.to_bytes(8, "big") + peer)
+            await upstream.drain()
             tasks = [asyncio.create_task(copy(reader, upstream, "up")),
                      asyncio.create_task(copy(incoming, writer, "down"))]
             await asyncio.gather(*tasks)

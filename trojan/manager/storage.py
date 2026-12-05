@@ -10,19 +10,25 @@ LOG_BACKUPS = 2
 _output_tasks = set()
 
 
-async def logged_process(*args):
+async def logged_process(*args, consume_stdout=None):
     process = await asyncio.create_subprocess_exec(
-        *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        *args, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE if consume_stdout is not None else asyncio.subprocess.STDOUT,
     )
 
     async def read_output():
-        while data := await process.stdout.read(4096):
+        diagnostics = process.stderr if consume_stdout is not None else process.stdout
+        while data := await diagnostics.read(4096):
             for line in data.decode(errors="replace").splitlines():
                 logging.info("%s: %s", args[0], line)
 
     task = asyncio.create_task(read_output())
     _output_tasks.add(task)
     task.add_done_callback(_output_tasks.discard)
+    if consume_stdout is not None:
+        task = asyncio.create_task(consume_stdout(process.stdout))
+        _output_tasks.add(task)
+        task.add_done_callback(_output_tasks.discard)
     return process
 
 

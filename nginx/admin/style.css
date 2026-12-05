@@ -117,6 +117,20 @@ input, select { min-width: 0; width: 100%; min-height: 37px; padding: 8px 10px; 
 .form-error:empty { display: none; }
 .client-panel { max-width: 760px; }
 .client-panel + .client-panel { margin-top: 16px; }
+.billing-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.billing-topup { display: inline-flex; align-items: center; min-height: 37px; padding: 6px 13px; border: 1px solid var(--line); border-radius: 5px; background: var(--white); color: var(--accent); text-decoration: none; white-space: nowrap; }
+.billing-topup:hover { border-color: var(--accent); background: var(--tint); }
+.billing-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+.billing-metrics > div { min-width: 0; padding: 10px 12px; background: var(--paper); border-radius: 6px; }
+.billing-metrics dt { color: var(--muted); font-size: 13px; }
+.billing-metrics dd { margin: 3px 0 0; font-size: clamp(17px, 2.4vw, 23px); font-weight: 650; overflow-wrap: anywhere; }
+.billing-form { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(0, 2fr) auto; align-items: end; gap: 12px; margin: 12px 0; }
+.billing-field { display: grid; gap: 5px; min-width: 0; }
+.billing-field label { font-weight: 650; }
+.billing-form :is(input, select, button) { min-height: 42px; }
+#billing-updated:not(:empty) { margin-top: 4px; }
+#billing-configured ~ .sub { margin-top: 6px; }
+[data-view="billing"] .sub a { color: var(--accent); }
 .user-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .user-form label { display: grid; gap: 5px; min-width: 0; font-weight: 650; }
 .user-form input { width: min(220px, 100%); }
@@ -157,6 +171,9 @@ input, select { min-width: 0; width: 100%; min-height: 37px; padding: 8px 10px; 
   .client-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 @media (max-width: 485px) {
+  .billing-metrics, .billing-form { grid-template-columns: minmax(0, 1fr); }
+  .billing-metrics > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: baseline; gap: 8px; }
+  .billing-metrics dd { margin: 0; text-align: right; }
   .resource-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .resource-metric:last-child { grid-column: 1 / -1; }
   .domain-probe label { flex-basis: 100%; }

@@ -6,6 +6,8 @@
 
 部署命令、客户端接入、证书续签和常见故障排查都在 Wiki。在线演示已预填 `admin / 123456`，可直接操作浏览器里的示例数据。
 
+建议使用 Docker Engine 27 或更新版本及 Compose 插件。使用 Let’s Encrypt 时，域名或每个配置的公网 IP 都需要能从公网访问 TCP 80。代理和 Web 默认使用 TCP 443 和 8443。[Docker 安装说明](https://docs.docker.com/engine/install/) · [证书验证说明](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)
+
 运行 `python3 bin/deploy.py` 完成交互式部署，打开命令行给出的管理地址，在「客户端配置」中创建、冻结或删除代理用户，并按用户导出二维码和客户端配置。
 
 ## 使用 Docker Hub 镜像
@@ -13,6 +15,8 @@
 固定版本镜像为 `expm02/trojan-docker:1.0.0`（`linux/amd64`）。新装时下载以下两个文件到同一目录，将环境变量模板重命名为 `.env`，再填写域名或公网 IP 和 Web 管理密码。
 
 [下载 compose.hub.yml](https://github.com/EXP-Tools/trojan-docker/releases/download/v1.0.0/compose.hub.yml) · [下载环境变量模板](https://github.com/EXP-Tools/trojan-docker/releases/download/v1.0.0/default.env.example)
+
+双栈服务器在 `.env` 中填写两个公网 IP，并用 `PREFER_IPV6=1` 优先走 IPv6。服务器已有 IPv4 出口时，IPv4 站点可直接访问。
 
 已有部署在原目录将 `gateway` 的 `image` 改为此版本，沿用原项目名、`.env` 和 `state` 卷。 [Docker Hub 安装](https://github.com/EXP-Tools/trojan-docker/wiki#使用-docker-hub-镜像) · [已有部署升级](https://github.com/EXP-Tools/trojan-docker/wiki#已有部署升级-docker-hub-镜像)
 

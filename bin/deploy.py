@@ -77,10 +77,13 @@ def configure():
 
     ipv6_only = ask("宿主机只有 IPv6 出口？ y/n", "y" if ipv6 and not ipv4 else "n", {"y", "n"}.__contains__) == "y"
     files = ["docker-compose.yml"]
+    prefer_ipv6 = ipv6_only
     if ipv6_only:
         files.append("compose.ipv6-build.yml")
         if ask("为容器启用公共 DNS64/NAT64？ y/n", "y", {"y", "n"}.__contains__) == "y":
             files.append("compose.dns64.yml")
+    else:
+        prefer_ipv6 = ask("出站优先 IPv6？ y/n", "y" if ipv6 else "n", {"y", "n"}.__contains__) == "y"
 
     ports = {}
     for label, key, default in (("HTTP 端口", "HTTP_PORT", "80"), ("代理端口", "PROXY_PORT", "443"),
@@ -93,7 +96,7 @@ def configure():
     admin_password = password("Web 管理密码")
     values = {
         "COMPOSE_FILE": ":".join(files), "DOMAIN": domain.lower(), "PUBLIC_IPV4": ipv4, "PUBLIC_IPV6": ipv6,
-        "CERT_MODE": mode, "ACME_EMAIL": email, "PREFER_IPV6": "1" if ipv6_only else "",
+        "CERT_MODE": mode, "ACME_EMAIL": email, "PREFER_IPV6": "1" if prefer_ipv6 else "0",
         **ports, "ADMIN_USERNAME": username, "ADMIN_PASSWORD": admin_password,
     }
     # Compose expands $ in double-quoted dotenv values. Escape it before quoting.
@@ -125,7 +128,13 @@ def main():
         env.pop(key, None)
     options = {"cwd": ROOT, "env": env, "check": True}
     subprocess.run(["docker", "compose", "version", "--short"], **options)
-    subprocess.run(["docker", "info", "--format", "Docker Engine {{.ServerVersion}}"], **options)
+    engine_version = subprocess.run(["docker", "info", "--format", "{{.ServerVersion}}"],
+                                    stdout=subprocess.PIPE, text=True, **options).stdout.strip()
+    print(f"Docker Engine {engine_version}", flush=True)
+    major = engine_version.split(".", 1)[0]
+    if major.isdecimal() and int(major) < 27:
+        print("建议使用 Docker Engine 27 或更新版本。旧版可能需要手动配置 IPv6 网桥地址池和出站转发。",
+              file=sys.stderr, flush=True)
     if ENV_FILE.exists():
         if not ENV_FILE.is_file():
             raise RuntimeError(".env 必须是普通文件。")
@@ -134,9 +143,12 @@ def main():
         configure()
     rendered = subprocess.run([*COMPOSE, "config", "--format", "json"], stdout=subprocess.PIPE,
                               text=True, encoding="utf-8", **options)
-    urls = admin_urls(json.loads(rendered.stdout)["services"]["gateway"]["environment"])
+    environment = json.loads(rendered.stdout)["services"]["gateway"]["environment"]
+    urls = admin_urls(environment)
+    if environment.get("CERT_MODE") == "letsencrypt":
+        print("自动签发证书需要每个待验证的公网地址都能通过 TCP 80 访问。请检查云防火墙和服务器防火墙。", flush=True)
     subprocess.run([*COMPOSE, "up", "-d", "--build", "--wait"], **options)
-    print("部署成功。请登录 Web 后台，在「客户端配置」中创建代理用户。")
+    print("容器已启动。请登录 Web 后台，在「客户端配置」中创建代理用户。")
     for url in urls:
         print(f"Web 管理入口 {url}")
 
