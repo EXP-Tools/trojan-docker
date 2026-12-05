@@ -1,7 +1,9 @@
-# PowerShell
-#------------------------------------------------
-# 停止 docker 服务
-# bin/stop.ps1
-#------------------------------------------------
-
-docker-compose down
+$ErrorActionPreference = 'Stop'
+Push-Location (Join-Path $PSScriptRoot '..')
+try {
+    docker compose down
+    $result = $LASTEXITCODE
+} finally {
+    Pop-Location
+}
+exit $result

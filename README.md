@@ -1,120 +1,43 @@
 # trojan-docker
 
-> docker 一键部署 trojan 服务端 ：自建 VPS 科学上网
+用 Docker Compose 一键构建并启动 Trojan 服务，用 HTTPS 管理后台维护证书、查看流量和控制代理。
 
-------
+## 启动
 
-## 0x00 概要
+需要 Docker Engine 和 Docker Compose v2。自动签发模式使用 Let's Encrypt HTTP-01 验证，域名必须解析到宿主机，公网 TCP 80 必须能到达容器。默认还会发布 TCP 443 和 8443。
 
-![](nginx/html/imgs/trojan.png)
+1. 将 `.env.example` 复制为同级的 `.env`，设置 `DOMAIN`、`PROXY_USERNAME`、`PROXY_PASSWORD` 和 `ACME_EMAIL`。密码建议使用随机长密码。含空格、`$` 或 `#` 的值用单引号包裹。Linux 上可用 `chmod 600 .env` 限制文件访问。
+2. Linux 运行 `./bin/run.sh`，Windows PowerShell 运行 `./bin/run.ps1`。两个入口都执行 `docker compose up -d --build --wait`。只构建镜像可执行对应的 `build` 脚本。
+3. 打开 `https://你的域名:8443/`，用 `.env` 中的用户名和密码登录。Trojan 客户端连接同一域名的 443 端口，使用同一个密码。Trojan 协议只有密码字段，用户名可作为客户端配置名称。
 
-如图所示为 trojan 服务端架构，其中有两个关键组件 trojan 和 nginx 。
+`.env` 由 Compose 在创建容器时读取，更改后重新运行启动脚本即可应用。密码存放在容器环境和启动时生成的内存配置中。拥有 Docker 管理权限的人仍可查看容器环境。
 
-因为从零开始部署这个架构对新手不够友好，故本项目将其封装成 docker 以实现一键部署。
+| 端口 | 用途 |
+| --- | --- |
+| 80 | 默认静态站点和 ACME HTTP-01 验证 |
+| 443 | Trojan 入口。普通 HTTPS 访问回落到默认静态站点 |
+| 8443 | HTTPS 管理后台 |
 
-另外强调下，本项目使用 certbot 为伪装站点签发 HTTPS 证书。 但由于 certbot 对各个组件的侵入性太强、而且首次安装有交互，所以该组件没有做成 docker 容器，而是将其直接安装到宿主机使用。
+Trojan 的 HTTP/1.1 和 HTTP/2 回落都由 Nginx 提供静态站点。可通过 `HTTP_PORT`、`PROXY_PORT`、`ADMIN_PORT` 修改宿主机监听端口，自动签发仍要求外部 80 端口可达。升级旧版本时，先停止旧 Compose 工程以释放端口。新的证书流程接管后，移除旧的续证 cron。部署时生成的 `.env` 和私钥不要提交到 Git。
 
-> 本项目主要目的是简化 trojan 服务端的搭建流程，默认你已对 trojan 的原理有一定的熟悉，例如为什么要申请域名、为什么要申请证书等等，所以不会对这些内容做过多解释，若希望了解可参考这篇 [教程](https://exp-blog.com/net/trojan-zheng-yan-kan-shi-jie-jiao-cheng/)
+## 证书
 
-- 👉 VPS 服务器注册传送门： [vultr](https://www.vultr.com/?ref=9626595)
-- 👉 vultr 注册首充 $35 送 $100 优惠[点我](https://www.vultr.com/?ref=9626596-8H)
+默认的 `CERT_MODE=letsencrypt` 会在启动后申请证书，并每 12 小时检查是否进入 30 天续证窗口。已有可用证书时会继续使用，成功签发才会切换。首次签发前会使用临时自签证书，浏览器无法验证其信任链。签发结果可用 `docker compose logs gateway` 查看。
 
-## 0x10 环境要求
+如果已有证书，设置 `CERT_MODE=manual` 并将匹配 `DOMAIN` 的 `fullchain.pem` 和 `privkey.pem` 放到 `cert/`。容器以 UID/GID 10001 运行，Linux 上请为该用户或组赋予所需的目录和文件访问权限，并限制其他宿主机用户读取私钥。替换完两个文件后，在后台点击「刷新证书」，或运行 `./bin/renew_cert.sh`。自动签发模式也可以用同样方式触发检查。
 
-![](https://img.shields.io/badge/Platform-Linux%20amd64-brightgreen.svg) ![](https://img.shields.io/badge/OS-CentOS%207%2B-brightgreen.svg) ![](https://img.shields.io/badge/OS-Ubuntu%2016.04%2B-brightgreen.svg) ![](https://img.shields.io/badge/OS-Debian%209%2B-brightgreen.svg)
+新证书通过域名、有效期和私钥匹配校验后，Nginx 重载，运行中的 Trojan 进程重启。证书读取或签发失败会保留现用证书。刷新期间后台保持在线，成功切换时已建立的代理会话会断开。
 
+## 管理后台
 
-## 0x20 事前准备
+- 启动、停止或重启 Trojan。停止代理时，后台和证书验证入口继续在线。
+- 查看证书来源、到期时间及刷新结果。
+- 查看代理入口的累计上下行流量、最近 60 分钟趋势和当前 TCP 会话。统计含 TLS 开销及普通 HTTPS 回落。「清空统计」会重置累计值和趋势，无需断开会话。
+- 按会话断开连接，或按来源 IP/CIDR 持久封禁与解除。来源以容器接收到的 TCP 地址为准，经过 NAT 的多个客户端可能共用同一个地址。
+- 通过真实 Trojan 连接测试 Google、GitHub、ChatGPT、Claude、Instagram、YouTube 和 Netflix 的 HTTPS 可达性。显示 HTTP 状态，站点限流或拒绝也会单独展示。测试不会登录站点账号。
 
-- 宿主机安装 docker、docker-compose
-- 宿主机安装 python3
-- 已申请可用域名（如 demo_domain.com），并解析到宿主机的公网 IP
+流量历史只在内存保留 60 个分钟桶，容器重建后自动清零。Docker 容器日志最多轮转 3 份，每份 5 MiB。Certbot 的工作日志在临时文件系统内，任务结束后清理。证书、签发账号与封禁规则存放在 Compose 命名卷。正常停止用 `./bin/stop.sh` 或 `./bin/stop.ps1`，命名卷会保留。
 
+## 修改回落站点
 
-## 0x30 部署步骤
-
-### 0x31 安装 certbot
-
-为了可以使用 Let's Encrypt 生成 HTTPS 证书，需要在宿主机上安装 certbot 客户端，安装方法略。
-
-> 之所以不把 certbot 也做成 docker 容器，是因为它的入侵性太强，做成容器反而不方便
-
-
-### 0x32 用 certbot 为域名申请免费 HTTPS 证书
-
-```shell
-/usr/bin/certbot certonly --standalone -d demo_domain.com -d www.demo_domain.com
-```
-
-注：
-
-- 若找不到 certbot 脚本路径，请自行检查其安装位置是不是 `/usr/bin/`
-- 该命令需要先把 DNS 解析到当前服务器才能成功生成证书（临时域名购买和解析可以到 [namesilo](https://www.namesilo.com)）
-- 若是第一次执行该命令，需要根据交互步骤先注册邮箱，以后不再需要。
-- 若是更换过域名，需要先删除 `/etc/letsencrypt/live/旧域名` 和 `/etc/letsencrypt/renewal/旧域名.conf`，否则无法生成新域名的证书。
-- 生成证书时会使用 80 端口，若有服务占用了 80 端口（例如此工程的 nginx），需要先关停服务，待证书创建完之后再重启 80 服务。
-
-
-
-### 0x33 安装 trojan 服务
-
-```shell
-# 下载本工程
-git clone https://github.com/EXP-Tools/trojan-docker /usr/local/trojan-docker
-cd /usr/local/trojan-docker
-
-# 构建 docker 镜像
-# -p 为之后客户端连接 trojan 的密码
-# -d 为前面准备好的域名
-bin/build.sh -p "demo_password" -d "demo_domain.com"
-
-# 刷新证书有效期，并复制宿主机的 HTTPS 证书到 docker 容器
-# /usr/local/trojan-docker 为安装目录，根据实际情况变更即可
-bin/renew_cert.sh "/usr/local/trojan-docker"
-
-# 在后台启动 trojan 服务
-bin/run.sh
-
-# 停止 trojan 服务（仅需要时）
-bin/stop.sh
-```
-
-
-### 0x34 自定义伪装站点内容
-
-把 [html](./html) 下的内容替换为你站点的内容。
-
-
-
-## 0x40 自动刷新证书
-
-certbot 申请的证书有效期为 90 天，在到期前的 30 天可以重新执行以下命令更新证书有效期：
-
-```
-/usr/bin/certbot renew
-```
-
-> 该命令会占用 80 端口，执行前要停止相关进程
-
-但是每次都手动更新会比较麻烦，可以把 [renew_cert.sh](renew_cert.sh) 脚本设置到 crontab 自动更新证书：
-
-
-```shell
-
-# 编辑定时任务
-crontab -e
-
-# 每两个月更新一次证书
-0 0 1 */2 0 /bin/sh -c "cd /usr/local/trojan-docker && bin/renew_cert.sh /usr/local/trojan-docker"
-```
-
-
-## 0x50 各开放端口用途一览
-
-| 端口 | 进程 | 用途 | 备注 |
-|:---:|:---:|:---:|:---|
-| 443 | trojan | trojan 代理服务 | - |
-| 8443 | nginx | 伪装 HTTPS 服务 | - |
-| 80 | nginx | 伪装 HTTP 服务 | - |
-| 80 | certbot | HTTPS 证书申请服务 | 与 nginx 服务端口冲突，<br/>故申请/续期证书时需要先停止 nginx |
-
+编辑 `nginx/html/fallback.html`，然后重新运行启动脚本。后台页面位于 `nginx/admin/`。

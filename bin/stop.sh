@@ -1,7 +1,4 @@
-#!/bin/bash
-#------------------------------------------------
-# 停止 docker 服务
-# bin/stop.sh
-#------------------------------------------------
-
-docker-compose down
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+exec docker compose down

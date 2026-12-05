@@ -1,7 +1,9 @@
-# PowerShell
-#------------------------------------------------
-# 运行 docker 服务
-# bin/run.ps1
-#------------------------------------------------
-
-docker-compose up -d
+$ErrorActionPreference = 'Stop'
+Push-Location (Join-Path $PSScriptRoot '..')
+try {
+    docker compose up -d --build --wait
+    $result = $LASTEXITCODE
+} finally {
+    Pop-Location
+}
+exit $result

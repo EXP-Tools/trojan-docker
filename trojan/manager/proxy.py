@@ -1,0 +1,282 @@
+import asyncio
+import ipaddress
+import itertools
+import json
+import logging
+import time
+from pathlib import Path
+
+from certificates import RUN, STATE, TLS, command
+
+BASE = Path("/opt/gateway")
+SERVER_PORT = 1443
+RELAY_PORT = 4443
+SOCKS_PORT = 1080
+SITES = {
+    "Google": "https://www.google.com/generate_204",
+    "GitHub": "https://github.com/",
+    "ChatGPT": "https://chatgpt.com/",
+    "Claude": "https://claude.ai/",
+    "Instagram": "https://www.instagram.com/",
+    "YouTube": "https://www.youtube.com/",
+    "Netflix": "https://www.netflix.com/",
+}
+
+
+async def stop_process(process):
+    if process is None or process.returncode is not None:
+        return
+    try:
+        process.terminate()
+    except ProcessLookupError:
+        await process.wait()
+        return
+    try:
+        await asyncio.wait_for(process.wait(), 5)
+    except TimeoutError:
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+
+
+async def wait_for_port(port, process):
+    for _ in range(40):
+        if process.returncode is not None:
+            break
+        try:
+            _, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.close()
+            await writer.wait_closed()
+            return
+        except OSError:
+            await asyncio.sleep(0.1)
+    raise RuntimeError(f"进程未能监听端口 {port}")
+
+
+class Proxy:
+    def __init__(self, domain, password):
+        self.domain = domain
+        self.password = password
+        self.process = None
+        self.disabled = STATE / "proxy-disabled"
+        self.desired = not self.disabled.exists()
+        self.lock = asyncio.Lock()
+        self.probe_task = None
+        self.probe_results = {}
+        self.probe_error = None
+        self.sessions = {}
+        self.ids = itertools.count(1)
+        self.block_path = STATE / "blocked.json"
+        saved = json.loads(self.block_path.read_text()) if self.block_path.exists() else []
+        self.blocked = {ipaddress.ip_network(value) for value in saved}
+        self.clear()
+        config = json.loads((BASE / "server.json").read_text())
+        config["password"] = [password]
+        self.config = RUN / "server.json"
+        self.config.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+        self.config.chmod(0o600)
+
+    @property
+    def online(self):
+        return self.process is not None and self.process.returncode is None
+
+    async def start(self):
+        if self.online:
+            return
+        self.process = await asyncio.create_subprocess_exec("trojan", "-c", self.config)
+        try:
+            await wait_for_port(SERVER_PORT, self.process)
+        except (RuntimeError, OSError):
+            await stop_process(self.process)
+            raise
+
+    async def change(self, action):
+        async with self.lock:
+            if action == "stop":
+                self.disabled.touch()
+            else:
+                self.disabled.unlink(missing_ok=True)
+            self.desired = action != "stop"
+            if action in {"stop", "restart"}:
+                self.disconnect_all()
+                await stop_process(self.process)
+            if self.desired:
+                await self.start()
+
+    async def reload(self):
+        async with self.lock:
+            if self.desired:
+                await command("trojan", "-t", "-c", self.config)
+                self.disconnect_all()
+                await stop_process(self.process)
+                await self.start()
+
+    async def monitor(self):
+        while True:
+            await asyncio.sleep(5)
+            async with self.lock:
+                if self.desired and not self.online:
+                    try:
+                        await self.start()
+                    except (OSError, RuntimeError) as error:
+                        logging.warning("Trojan restart failed: %s", error)
+
+    def clear(self):
+        self.total = {"up": 0, "down": 0}
+        self.minutes = {}
+        self.since = time.time()
+        for session in self.sessions.values():
+            session["up"] = session["down"] = 0
+
+    def disconnected(self, session_id):
+        session = self.sessions.get(session_id)
+        if session is not None:
+            session["task"].cancel()
+
+    def disconnect_all(self):
+        for session_id in self.sessions:
+            self.disconnected(session_id)
+
+    def change_block(self, value, block):
+        network = ipaddress.ip_network(value.strip(), strict=False)
+        updated = self.blocked.copy()
+        if block:
+            if len(updated) >= 256 and network not in updated:
+                raise ValueError("封禁列表已达 256 条")
+            updated.add(network)
+        else:
+            updated.discard(network)
+        pending = self.block_path.with_suffix(".tmp")
+        pending.write_text(json.dumps(sorted(map(str, updated))), encoding="utf-8")
+        pending.replace(self.block_path)
+        self.blocked = updated
+        if block:
+            for session_id, session in self.sessions.items():
+                if ipaddress.ip_address(session["ip"]) in network:
+                    self.disconnected(session_id)
+
+    def count(self, session, direction, size):
+        minute = int(time.time() // 60)
+        if minute not in self.minutes:
+            self.minutes = {key: value for key, value in self.minutes.items()
+                            if minute - 59 <= key <= minute}
+        bucket = self.minutes.setdefault(minute, {"up": 0, "down": 0})
+        for counter in (session, self.total, bucket):
+            counter[direction] += size
+
+    def status(self):
+        minute = int(time.time() // 60)
+        return {
+            "online": self.online,
+            "desired": self.desired,
+            "traffic": self.total,
+            "since": self.since,
+            "history": [self.minutes.get(key, {"up": 0, "down": 0})
+                        for key in range(minute - 59, minute + 1)],
+            "sessions": [{key: value for key, value in session.items() if key != "task"}
+                         for session in self.sessions.values()],
+            "blocked": sorted(map(str, self.blocked)),
+            "probes": {
+                "running": self.probes_running,
+                "results": list(self.probe_results.values()),
+                "error": self.probe_error,
+            },
+        }
+
+    async def relay(self, reader, writer):
+        ip = writer.get_extra_info("peername")[0]
+        address = ipaddress.ip_address(ip)
+        if (not self.online or len(self.sessions) >= 512
+                or any(address in network for network in self.blocked)):
+            writer.close()
+            return
+        session_id = next(self.ids)
+        session = {"id": session_id, "ip": ip, "at": time.time(),
+                   "up": 0, "down": 0, "task": asyncio.current_task()}
+        self.sessions[session_id] = session
+        upstream = None
+        tasks = []
+
+        async def copy(source, target, direction):
+            while data := await source.read(65536):
+                target.write(data)
+                await target.drain()
+                self.count(session, direction, len(data))
+            target.write_eof()
+
+        try:
+            incoming, upstream = await asyncio.wait_for(
+                asyncio.open_connection("127.0.0.1", SERVER_PORT), 3
+            )
+            tasks = [asyncio.create_task(copy(reader, upstream, "up")),
+                     asyncio.create_task(copy(incoming, writer, "down"))]
+            await asyncio.gather(*tasks)
+        except (OSError, TimeoutError):
+            pass
+        finally:
+            self.sessions.pop(session_id, None)
+            writer.close()
+            if upstream is not None:
+                upstream.close()
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    @property
+    def probes_running(self):
+        return self.probe_task is not None and not self.probe_task.done()
+
+    def request_probes(self):
+        self.probe_results.clear()
+        self.probe_error = None
+        self.probe_task = asyncio.create_task(self.probes())
+
+    async def probes(self):
+        ca = RUN / "probe-ca.pem"
+        path = RUN / "client.json"
+        process = None
+        concurrency = asyncio.Semaphore(3)
+
+        async def check(name, url):
+            async with concurrency:
+                self.probe_results[name] = await self.probe(name, url)
+
+        try:
+            ca.write_bytes(Path("/etc/ssl/certs/ca-certificates.crt").read_bytes()
+                           + b"\n" + (TLS / "fullchain.pem").read_bytes())
+            config = {
+                "run_type": "client",
+                "local_addr": "127.0.0.1", "local_port": SOCKS_PORT,
+                "remote_addr": "127.0.0.1", "remote_port": RELAY_PORT,
+                "password": [self.password], "log_level": 2,
+                "ssl": {
+                    "verify": True, "verify_hostname": True, "sni": self.domain,
+                    "cert": str(ca), "alpn": ["http/1.1"],
+                },
+            }
+            path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+            path.chmod(0o600)
+            process = await asyncio.create_subprocess_exec("trojan", "-c", path)
+            await wait_for_port(SOCKS_PORT, process)
+            await asyncio.gather(*(check(name, url) for name, url in SITES.items()))
+        except (OSError, RuntimeError, TimeoutError) as error:
+            logging.warning("Could not run the connectivity checks: %s", error)
+            self.probe_error = "无法运行连通性测试，请查看容器日志。"
+        finally:
+            await stop_process(process)
+            path.unlink(missing_ok=True)
+            ca.unlink(missing_ok=True)
+
+    async def probe(self, name, url):
+        start = time.monotonic()
+        try:
+            code = int(await command(
+                "curl", "--silent", "--show-error", "--output", "/dev/null",
+                "--connect-timeout", "15", "--max-time", "22",
+                "--noproxy", "", "--socks5-hostname", f"127.0.0.1:{SOCKS_PORT}",
+                "--write-out", "%{http_code}", url, timeout=24,
+            ))
+        except (OSError, RuntimeError, TimeoutError, ValueError):
+            code = 0
+        return {"name": name, "code": code, "ok": 200 <= code < 400,
+                "ms": round((time.monotonic() - start) * 1000)}

@@ -1,49 +1,40 @@
-version: '2'
 services:
-  nginx:
-    hostname: NGINX
-    container_name: nginx
-    build: 
-      context: ./nginx
-      dockerfile: ./Dockerfile
-      args:
-        - domain=${domain}
-    volumes:
-      - ./cert/:/etc/nginx/cert/
-      - ./nginx/html:/usr/share/nginx/html
+  gateway:
+    build:
+      context: .
+      dockerfile: trojan/Dockerfile
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+      PROXY_USERNAME: ${PROXY_USERNAME:?Set PROXY_USERNAME in .env}
+      PROXY_PASSWORD: ${PROXY_PASSWORD:?Set PROXY_PASSWORD in .env}
+      CERT_MODE: ${CERT_MODE:-letsencrypt}
+      ACME_EMAIL: ${ACME_EMAIL:-}
     ports:
-      - "80:80"
-      - "8443:8443"
-    networks: 
-      vpn:
-        ipv4_address: 172.168.22.2
-    restart: on-failure
-
-  trojan:
-    hostname: TROJAN
-    container_name: trojan
-    build: 
-      context: ./trojan
-      dockerfile: ./Dockerfile
-      args:
-        - password=${password}
+      - "${HTTP_PORT:-80}:8080"
+      - "${PROXY_PORT:-443}:4443"
+      - "${ADMIN_PORT:-8443}:8443"
     volumes:
-      - ./cert/:/usr/local/etc/trojan/cert/
-    ports:
-      - "443:443"
-    networks: 
-      vpn:
-        ipv4_address: 172.168.22.3
-    depends_on: 
-      - nginx
-    restart: on-failure
+      - state:/var/lib/trojan-gateway
+      - ./cert:/cert-import:ro
+    tmpfs:
+      - /run/trojan:uid=10001,gid=10001,mode=0700,size=32m
+      - /tmp:uid=10001,gid=10001,mode=0700,size=16m
+    logging:
+      driver: local
+      options:
+        max-size: "5m"
+        max-file: "3"
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, "http://127.0.0.1:9000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
 
-  
-networks:
-  vpn:
-    driver: bridge
-    ipam:
-      driver: default
-      config:
-        - subnet:  172.168.22.0/24
-          gateway: 172.168.22.1
+volumes:
+  state:

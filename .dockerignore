@@ -1,0 +1,16 @@
+**
+!trojan/
+!trojan/Dockerfile
+!trojan/etc/
+!trojan/etc/config.json
+!trojan/manager/
+!trojan/manager/*.py
+!nginx/
+!nginx/etc/
+!nginx/etc/camouflage_site.conf
+!nginx/html/
+!nginx/html/fallback.html
+!nginx/admin/
+!nginx/admin/index.html
+!nginx/admin/style.css
+!nginx/admin/app.js

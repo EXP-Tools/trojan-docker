@@ -1,7 +1,4 @@
-#!/bin/bash
-#------------------------------------------------
-# 运行 docker 服务
-# bin/run.sh
-#------------------------------------------------
-
-docker-compose up -d
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+exec docker compose up -d --build --wait

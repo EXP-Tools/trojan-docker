@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trojan 管理后台</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/">Trojan <span>管理后台</span></a>
+    <div class="bar-actions" id="bar-actions" hidden>
+      <span class="domain mono" id="domain"></span>
+      <button class="muted" id="logout">退出</button>
+    </div>
+  </header>
+  <main>
+    <section class="login panel" id="login" hidden aria-labelledby="login-title">
+      <h1 id="login-title">登录管理后台</h1>
+      <form id="login-form">
+        <label>用户名<input name="username" autocomplete="username" required></label>
+        <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary" type="submit">登录</button>
+        <p id="login-error" class="form-error" role="alert"></p>
+      </form>
+    </section>
+
+    <div id="dashboard" hidden>
+      <div class="heading">
+        <div>
+          <h1>代理概况</h1>
+          <p class="sub"><span class="status-dot" id="proxy-dot"></span><span id="proxy-status" role="status">加载中</span></p>
+        </div>
+        <div class="actions" aria-label="代理进程控制">
+          <button data-control="start" class="primary">启动</button>
+          <button data-control="restart">重启</button>
+          <button data-control="stop" class="danger">停止</button>
+        </div>
+      </div>
+
+      <div class="overview">
+        <section class="panel traffic" aria-labelledby="traffic-title">
+          <div class="section-title">
+            <h2 id="traffic-title">代理入口流量</h2>
+            <button id="clear" class="muted">清空统计</button>
+          </div>
+          <div class="metrics">
+            <div><span class="label"><i class="legend down"></i>下行</span><strong class="mono" id="traffic-down">—</strong></div>
+            <div><span class="label"><i class="legend up"></i>上行</span><strong class="mono" id="traffic-up">—</strong></div>
+            <div><span class="label">TCP 会话</span><strong class="mono" id="session-count">—</strong></div>
+          </div>
+          <canvas id="chart" aria-label="最近 60 分钟、逐分钟上传与下载流量" role="img"></canvas>
+          <div class="axis mono"><span>−60 分钟</span><span>现在</span></div>
+          <p class="sub" id="stats-since"></p>
+        </section>
+
+        <section class="panel certificate" aria-labelledby="certificate-title">
+          <div class="section-title"><h2 id="certificate-title">TLS 证书</h2><span class="badge" id="cert-source"></span></div>
+          <strong class="mono cert-days" id="cert-days">—</strong>
+          <p id="cert-expiry" class="sub"></p>
+          <button id="refresh-cert" class="primary">刷新证书</button>
+          <p id="cert-result" class="sub" role="status"></p>
+        </section>
+      </div>
+
+      <section class="panel" aria-labelledby="connections-title">
+        <div class="section-title"><h2 id="connections-title">连接会话</h2><span id="connection-summary" class="sub"></span></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>来源 IP</th><th>连接时间</th><th>下行</th><th>上行</th><th>操作</th></tr></thead>
+            <tbody id="sessions"></tbody>
+          </table>
+        </div>
+        <form id="block-form" class="block-form">
+          <label for="network">禁止来源</label>
+          <input id="network" name="network" placeholder="IP 地址或 CIDR" maxlength="100" required>
+          <button class="danger" type="submit">封禁</button>
+        </form>
+        <ul class="rule-list" id="blocked" aria-label="已封禁来源"></ul>
+      </section>
+
+      <section class="panel" aria-labelledby="probes-title">
+        <div class="section-title">
+          <h2 id="probes-title">网站连通性</h2><button id="probe" class="primary">通过代理测试</button>
+        </div>
+        <ul class="probe-list" id="probes"></ul>
+        <p id="probe-error" class="form-error" role="status"></p>
+      </section>
+      <p id="feedback" role="status" hidden></p>
+    </div>
+  </main>
+</body>
+</html>
