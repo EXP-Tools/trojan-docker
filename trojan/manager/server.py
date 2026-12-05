@@ -290,6 +290,23 @@ async def automatic_certificates(certificates, reload_services):
         await asyncio.sleep(12 * 3600)
 
 
+def published_port(name, default):
+    value = os.environ.get(name, default).rsplit(":", 1)[-1]
+    if not re.fullmatch(r"[0-9]{1,5}", value) or not 1 <= int(value) <= 65535:
+        raise SystemExit(f"{name} 必须指定一个有效端口")
+    return int(value)
+
+
+def write_admin_redirect(identifiers, port):
+    hosts = [f"[{value}]" if ":" in value else value for value in identifiers]
+    suffix = "" if port == 443 else f":{port}"
+    # Build redirect targets from the configured certificate names, not an arbitrary Host header.
+    lines = ["map $host $admin_redirect_origin {", f"    default https://{hosts[0]}{suffix};"]
+    lines.extend(f"    {host} https://{host}{suffix};" for host in hosts)
+    lines.append("}")
+    (RUN / "admin-redirect.conf").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 async def main(storage):
     domain = os.environ.get("DOMAIN", "").strip().lower()
     if domain and (len(domain) > 253 or not re.fullmatch(
@@ -333,9 +350,9 @@ async def main(storage):
         raise SystemExit("请填写 Web 用户名和有效的 Web 密码")
     if hmac.compare_digest(digest(proxy_password), digest(admin_password)):
         raise SystemExit("代理密码与 Web 密码必须不同")
-    public_port = os.environ.get("PROXY_PORT", "443").rsplit(":", 1)[-1]
-    if not public_port.isdecimal() or len(public_port) > 5 or not 1 <= int(public_port) <= 65535:
-        raise SystemExit("PROXY_PORT 必须指定一个有效端口")
+    public_port = published_port("PROXY_PORT", "443")
+    admin_port = published_port("ADMIN_PORT", "8443")
+    write_admin_redirect([domain] if domain else addresses, admin_port)
 
     certificates = Certificates(domain, mode, email, addresses)
     await certificates.initialize()
@@ -357,7 +374,7 @@ async def main(storage):
             await proxy.start()
         relay = await asyncio.start_server(proxy.relay, ["0.0.0.0", "::"], RELAY_PORT)
         admin = Admin(admin_username, admin_password, proxy, certificates, reload_services,
-                      int(public_port), profile_name, storage)
+                      public_port, profile_name, storage)
         runner = web.AppRunner(admin.app, access_log=None, shutdown_timeout=8)
         await runner.setup()
         await web.TCPSite(runner, "127.0.0.1", 9000).start()
