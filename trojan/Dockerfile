@@ -19,7 +19,7 @@ FROM ubuntu:24.04
 
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        ca-certificates curl nginx openssl python3-aiohttp python3-venv trojan \
+        ca-certificates curl nginx openssl python3-aiohttp python3-maxminddb python3-venv trojan \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 gateway \
     && useradd --uid 10001 --gid 10001 --no-create-home gateway \

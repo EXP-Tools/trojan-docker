@@ -25,10 +25,10 @@
     <aside class="sidebar">
       <nav aria-label="后台菜单">
         <a href="#overview" data-section="overview" aria-current="page">代理概况</a>
+        <a href="#clients" data-section="clients">客户端配置</a>
+        <a href="#probes" data-section="probes">连通性测试</a>
         <a href="#connections" data-section="connections">连接会话</a>
         <a href="#certificate" data-section="certificate">证书管理</a>
-        <a href="#probes" data-section="probes">连通性测试</a>
-        <a href="#clients" data-section="clients">客户端配置</a>
         <a href="#billing" data-section="billing">余额查询</a>
         <a href="https://github.com/EXP-Tools/trojan-docker/wiki" target="_blank" rel="noopener noreferrer">使用手册</a>
       </nav>
@@ -96,15 +96,6 @@
       <section data-view="connections" aria-labelledby="connections-title" hidden>
         <div class="heading"><h1 id="connections-title">连接会话</h1><span id="connection-summary" class="sub"></span></div>
         <div class="panel">
-          <div class="family-settings" role="group" aria-label="代理接入协议" aria-describedby="family-help">
-            <button class="family-toggle" data-family="4" aria-pressed="false" disabled>IPv4</button>
-            <button class="family-toggle" data-family="6" aria-pressed="false" disabled>IPv6</button>
-          </div>
-          <div class="family-help sub" id="family-help">
-            <p><strong>开启</strong> 允许客户端使用对应的 IPv4 或 IPv6 地址接入代理，前提是该地址和代理端口可达。</p>
-            <p><strong>关闭</strong> 拒绝该类新连接，立即断开该类现有会话。</p>
-            <p>开关只控制客户端接入。代理访问网站时使用的出口地址由服务器网络配置决定。</p>
-          </div>
           <form id="block-form" class="block-form">
             <label for="network">禁止来源</label>
             <input id="network" name="network" placeholder="IP 地址或 CIDR" maxlength="100" required>
@@ -135,7 +126,7 @@
             <span class="sub" id="history-position"></span>
             <button id="history-next" type="button">下一页</button>
           </div>
-          <p class="sub history-source"><a href="https://db-ip.com/" target="_blank" rel="noopener noreferrer">国家或地区数据来自 DB-IP</a>，仅供参考。</p>
+          <p class="sub history-source"><a href="https://db-ip.com/" target="_blank" rel="noopener noreferrer">国家或地区及城市数据来自 DB-IP</a>，仅供参考。</p>
           <p id="history-error" class="form-error" role="status"></p>
         </section>
       </section>
@@ -212,6 +203,20 @@
 
       <section data-view="clients" aria-labelledby="clients-title" hidden>
         <div class="heading"><h1 id="clients-title">客户端配置</h1></div>
+        <section class="panel client-panel" aria-labelledby="client-access-title">
+          <div class="section-title client-access-heading">
+            <h2 id="client-access-title">客户端接入</h2>
+            <div class="family-settings" role="group" aria-label="代理接入协议" aria-describedby="family-help">
+              <button class="family-toggle" data-family="4" aria-pressed="false" disabled>IPv4</button>
+              <button class="family-toggle" data-family="6" aria-pressed="false" disabled>IPv6</button>
+            </div>
+          </div>
+          <div class="family-help sub" id="family-help">
+            <p><strong>开启</strong> 允许客户端使用对应的 IPv4 或 IPv6 地址接入代理，前提是该地址和代理端口可达。</p>
+            <p><strong>关闭</strong> 拒绝该类新连接，立即断开该类现有会话。</p>
+            <p>开关只控制客户端接入。代理访问网站时使用的出口地址由服务器网络配置决定。</p>
+          </div>
+        </section>
         <section class="panel client-panel" aria-labelledby="proxy-users-title">
           <div class="section-title"><h2 id="proxy-users-title">代理用户</h2></div>
           <form id="user-form" class="user-form">
