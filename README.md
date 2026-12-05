@@ -10,6 +10,9 @@
 
 运行 `python3 bin/deploy.py` 完成交互式部署，打开命令行给出的管理地址，在「客户端配置」中创建、冻结或删除代理用户，并按用户导出二维码和客户端配置。
 
+- 在「客户端配置 → 客户端接入」切换 IPv4、IPv6。开关控制客户端接入。
+- 在「连接会话 → 最近 7 天接入 IP」查看成功建立的代理连接，归属地显示国家或地区和城市。缺少城市数据时只显示国家或地区。
+
 ## 使用 Docker Hub 镜像
 
 固定版本镜像为 `expm02/trojan-docker:1.0.0`（`linux/amd64`）。新装时下载以下两个文件到同一目录，将环境变量模板重命名为 `.env`，再填写域名或公网 IP 和 Web 管理密码。
@@ -18,14 +21,20 @@
 
 双栈服务器在 `.env` 中填写两个公网 IP，并用 `PREFER_IPV6=1` 优先走 IPv6。服务器已有 IPv4 出口时，IPv4 站点可直接访问。
 
-已有部署在原目录将 `gateway` 的 `image` 改为此版本，沿用原项目名、`.env` 和 `state` 卷。 [Docker Hub 安装](https://github.com/EXP-Tools/trojan-docker/wiki#使用-docker-hub-镜像) · [已有部署升级](https://github.com/EXP-Tools/trojan-docker/wiki#已有部署升级-docker-hub-镜像)
+[Docker Hub 安装步骤](https://github.com/EXP-Tools/trojan-docker/wiki#使用-docker-hub-镜像)
 
-使用 `compose.hub.yml` 时，执行以下命令拉取并启动。其他部署沿用自己的 Compose 文件参数。
+### 已有部署更新 latest
+
+在原部署目录，把 `compose.hub.yml` 中的 `services.gateway.image` 完整替换为 `expm02/trojan-docker:latest`，包括原有的固定版本或 `@sha256:…`。沿用原项目名、Compose 文件参数、`.env` 和 `state` 卷。
 
 ```bash
+docker compose -f compose.hub.yml config --images
 docker compose -f compose.hub.yml pull gateway
 docker compose -f compose.hub.yml up -d --no-build --wait gateway
+docker compose -f compose.hub.yml ps gateway
 ```
+
+确认镜像列表显示 `expm02/trojan-docker:latest`，启动后 `gateway` 为 `healthy`。源码构建或多份 Compose 配置的部署见 Wiki。 [完整升级步骤](https://github.com/EXP-Tools/trojan-docker/wiki#已有部署升级-docker-hub-镜像)
 
 ## 界面截图
 
