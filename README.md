@@ -10,7 +10,11 @@
 
 ## 使用 Docker Hub 镜像
 
-固定版本镜像为 `expm02/trojan-docker:1.0.0`（`linux/amd64`）。新装时按 Wiki 准备 `.env` 和 `compose.hub.yml`。已有部署在原目录将 `gateway` 的 `image` 改为此版本，沿用原项目名和 `state` 卷。 [Docker Hub 安装](https://github.com/EXP-Tools/trojan-docker/wiki#使用-docker-hub-镜像) · [已有部署升级](https://github.com/EXP-Tools/trojan-docker/wiki#已有部署升级-docker-hub-镜像)
+固定版本镜像为 `expm02/trojan-docker:1.0.0`（`linux/amd64`）。新装时下载以下两个文件到同一目录，将环境变量模板重命名为 `.env`，再填写域名或公网 IP 和 Web 管理密码。
+
+[下载 compose.hub.yml](https://github.com/EXP-Tools/trojan-docker/releases/download/v1.0.0/compose.hub.yml) · [下载环境变量模板](https://github.com/EXP-Tools/trojan-docker/releases/download/v1.0.0/default.env.example)
+
+已有部署在原目录将 `gateway` 的 `image` 改为此版本，沿用原项目名、`.env` 和 `state` 卷。 [Docker Hub 安装](https://github.com/EXP-Tools/trojan-docker/wiki#使用-docker-hub-镜像) · [已有部署升级](https://github.com/EXP-Tools/trojan-docker/wiki#已有部署升级-docker-hub-镜像)
 
 使用 `compose.hub.yml` 时，执行以下命令拉取并启动。其他部署沿用自己的 Compose 文件参数。
 
