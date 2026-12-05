@@ -18,6 +18,8 @@ from client_config import make_client_config
 from connection_history import ConnectionHistory
 from geolocation import add_locations, maintain_geolocation
 from proxy import BASE, RELAY_PORT, Proxy, stop_process, wait_for_port
+from proxy_users import DEFAULT_USER, ProxyUsers
+from resources import HostResources
 from storage import GatewayStorage, logged_process
 
 COOKIE = "trojan_admin"
@@ -42,15 +44,15 @@ def digest(value):
 
 
 class Admin:
-    def __init__(self, username, password, proxy, certificates, reload_services, public_port, profile_name, storage):
+    def __init__(self, username, password, proxy, certificates, reload_services, public_port, storage):
         self.username = digest(username)
         self.password = digest(password)
         self.proxy = proxy
         self.certificates = certificates
         self.reload_services = reload_services
         self.public_port = public_port
-        self.profile_name = profile_name
         self.storage = storage
+        self.resources = HostResources(STATE)
         self.sessions = {}
         self.failures = OrderedDict()
         self.global_failures = deque()
@@ -62,6 +64,9 @@ class Admin:
             web.post("/api/logout", self.logout),
             web.get("/api/status", self.status),
             web.get("/api/connections/history", self.connection_history),
+            web.get("/api/proxy/users", self.proxy_users),
+            web.post("/api/proxy/users", self.create_proxy_user),
+            web.post("/api/proxy/users/{id}/{action:freeze|unfreeze|delete}", self.change_proxy_user),
             web.post("/api/proxy/{action:start|stop|restart}", self.control),
             web.post("/api/proxy/families/{family:4|6}", self.control_family),
             web.post("/api/certificates/refresh", self.refresh),
@@ -157,6 +162,7 @@ class Admin:
             "domain": self.certificates.domain,
             "certificate": self.certificates.status(),
             "storage": self.storage.status(),
+            "resources": self.resources.status(),
             **self.proxy.status(),
         })
 
@@ -200,6 +206,38 @@ class Admin:
             return self.error("已有证书任务正在运行", 409)
         return web.json_response({"ok": True}, status=202)
 
+    async def proxy_users(self, request):
+        return web.json_response({"users": self.proxy.users.public()}, headers={"Cache-Control": "no-store"})
+
+    async def create_proxy_user(self, request):
+        data = await self.payload(request)
+        password = data.get("password", "")
+        try:
+            if (not isinstance(password, str) or len(password.encode()) > 1024
+                    or any(ch in password for ch in "\r\n\0") or (password and not password.strip())):
+                raise ValueError
+        except ValueError:
+            return self.error("请输入有效的单行密码，最长 1024 字节", 400)
+        if password and hmac.compare_digest(self.password, digest(password)):
+            return self.error("代理密码与 Web 密码必须不同", 400)
+        return await self.update_proxy_users(self.proxy.users.add, (data.get("name"), password), 201)
+
+    async def change_proxy_user(self, request):
+        return await self.update_proxy_users(self.proxy.users.change,
+                                             (request.match_info["id"], request.match_info["action"]), 200)
+
+    async def update_proxy_users(self, change, value, status):
+        try:
+            result = await self.proxy.update_users(change, value)
+        except ValueError as error:
+            return self.error(str(error), 400)
+        except KeyError:
+            return self.error("代理用户不存在或已撤销", 404)
+        except (OSError, RuntimeError, TimeoutError) as error:
+            logging.warning("Could not apply proxy user changes: %s", error)
+            return self.error("无法更新代理用户，请检查代理状态和状态卷", 503)
+        return web.json_response(result, status=status, headers={"Cache-Control": "no-store"})
+
     async def client_config(self, request):
         data = await self.payload(request)
         client = data.get("client")
@@ -208,7 +246,14 @@ class Admin:
             return self.error("请选择支持的客户端", 400)
         if address not in self.certificates.status()["identifiers"]:
             return self.error("请选择已配置的服务器地址", 400)
-        config = make_client_config(client, address, self.public_port, self.proxy.password, self.profile_name)
+        key = data.get("user", DEFAULT_USER)
+        if not isinstance(key, str):
+            return self.error("请选择代理用户", 400)
+        async with self.proxy.lock:
+            user = self.proxy.users.active().get(key)
+            if user is None:
+                return self.error("代理用户不存在或已冻结", 404)
+            config = make_client_config(client, address, self.public_port, user["password"], user["name"])
         return web.json_response(config, headers={"Cache-Control": "no-store"})
 
     async def clear(self, request):
@@ -244,6 +289,8 @@ class Admin:
             return self.error("请先启动代理", 409)
         if not self.proxy.families:
             return self.error("请至少启用一种代理接入协议", 409)
+        if not self.proxy.users.active():
+            return self.error("请先新增一个代理用户", 409)
         if self.proxy.probes_busy:
             return self.error("已有连通性测试正在运行，请稍后再试", 409)
         return None
@@ -340,24 +387,30 @@ async def main(storage):
         raise SystemExit("PREFER_IPV6 可设为 1、0 或留空")
     if preference == "1" or (not preference and len(addresses) == 1 and ":" in addresses[0]):
         (RUN / "gai.conf").write_text(IPV6_ADDRESS_LABELS, encoding="utf-8")
-    profile_name = os.environ.pop("PROXY_USERNAME", "")
+    profile_name = os.environ.pop("PROXY_USERNAME", "").strip() or "proxy"
     proxy_password = os.environ.pop("PROXY_PASSWORD", "")
     admin_username = os.environ.pop("ADMIN_USERNAME", "")
     admin_password = os.environ.pop("ADMIN_PASSWORD", "")
-    if not profile_name.strip() or not proxy_password or len(proxy_password.encode()) > 1024:
-        raise SystemExit("请填写代理配置名称和有效的代理密码")
     if not admin_username.strip() or not admin_password or len(admin_password.encode()) > 1024:
         raise SystemExit("请填写 Web 用户名和有效的 Web 密码")
-    if hmac.compare_digest(digest(proxy_password), digest(admin_password)):
-        raise SystemExit("代理密码与 Web 密码必须不同")
+    users_path = STATE / "proxy-users.json"
+    if proxy_password and not users_path.exists():
+        if len(proxy_password.encode()) > 1024:
+            raise SystemExit("旧代理密码不能超过 1024 字节")
+        if hmac.compare_digest(digest(proxy_password), digest(admin_password)):
+            raise SystemExit("代理密码与 Web 密码必须不同")
     public_port = published_port("PROXY_PORT", "443")
     admin_port = published_port("ADMIN_PORT", "8443")
     write_admin_redirect([domain] if domain else addresses, admin_port)
 
     certificates = Certificates(domain, mode, email, addresses)
     await certificates.initialize()
+    users = ProxyUsers(users_path, profile_name, proxy_password)
+    admin_digest = digest(admin_password)
+    if any(hmac.compare_digest(digest(user["password"]), admin_digest) for user in users.saved.values()):
+        raise SystemExit("代理密码与 Web 密码必须不同")
     history = ConnectionHistory(STATE / "connection-history.sqlite3")
-    proxy = Proxy(certificates.client_name, proxy_password, history)
+    proxy = Proxy(certificates.client_name, users, history)
 
     async def reload_services():
         await command(*NGINX, "-t")
@@ -374,7 +427,7 @@ async def main(storage):
             await proxy.start()
         relay = await asyncio.start_server(proxy.relay, ["0.0.0.0", "::"], RELAY_PORT)
         admin = Admin(admin_username, admin_password, proxy, certificates, reload_services,
-                      public_port, profile_name, storage)
+                      public_port, storage)
         runner = web.AppRunner(admin.app, access_log=None, shutdown_timeout=8)
         await runner.setup()
         await web.TCPSite(runner, "127.0.0.1", 9000).start()

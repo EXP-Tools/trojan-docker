@@ -46,13 +46,13 @@ def public_address(version, certificate_mode):
     return ask(f"公网 IPv{version}（留空跳过）", valid=valid)
 
 
-def password(label, exclude=""):
+def password(label):
     while True:
         value = getpass(f"{label}（回车随机生成）：")
         if not value:
             return secrets.token_urlsafe(24)
-        if value == exclude or len(value.encode()) > 1024 or any(c in value for c in "\r\n\0"):
-            print("请输入不同的单行密码，最长 1024 字节。")
+        if len(value.encode()) > 1024 or any(c in value for c in "\r\n\0"):
+            print("请输入单行密码，最长 1024 字节。")
         elif getpass(f"确认{label}：") == value:
             return value
         else:
@@ -89,15 +89,12 @@ def configure():
                          and len(value) <= 5 and 1 <= int(value) <= 65535 and int(value) not in ports.values())
         ports[key] = int(ports[key])
 
-    profile = ask("代理配置名称（客户端显示名）", "proxy")
-    proxy_password = password("代理密码")
     username = ask("Web 管理用户名", "admin")
-    admin_password = password("Web 管理密码", exclude=proxy_password)
+    admin_password = password("Web 管理密码")
     values = {
         "COMPOSE_FILE": ":".join(files), "DOMAIN": domain.lower(), "PUBLIC_IPV4": ipv4, "PUBLIC_IPV6": ipv6,
         "CERT_MODE": mode, "ACME_EMAIL": email, "PREFER_IPV6": "1" if ipv6_only else "",
-        **ports, "PROXY_USERNAME": profile, "PROXY_PASSWORD": proxy_password,
-        "ADMIN_USERNAME": username, "ADMIN_PASSWORD": admin_password,
+        **ports, "ADMIN_USERNAME": username, "ADMIN_PASSWORD": admin_password,
     }
     # Compose expands $ in double-quoted dotenv values. Escape it before quoting.
     content = "".join(f"{key}={json.dumps(str(value).replace('$', '$$'), ensure_ascii=False)}\n"
@@ -105,9 +102,17 @@ def configure():
     fd = os.open(ENV_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as env_file:
         env_file.write(content)
-    host = domain.lower() or ipv4 or f"[{ipv6}]"
     print(f"已写入 {ENV_FILE}（权限 600）。Web 用户名为 {username}，密码保存在 .env。", flush=True)
-    return f"https://{host}:{ports['ADMIN_PORT']}/"
+
+
+def admin_urls(environment):
+    domain = environment.get("DOMAIN", "").strip()
+    ipv4 = environment.get("PUBLIC_IPV4", "").strip()
+    ipv6 = environment.get("PUBLIC_IPV6", "").strip()
+    hosts = [domain] if domain else [host for host in (ipv4, f"[{ipv6}]" if ipv6 else "") if host]
+    port = int(environment.get("ADMIN_PORT", "8443").rsplit(":", 1)[-1])
+    suffix = "" if port == 443 else f":{port}"
+    return [f"https://{host}{suffix}/" for host in hosts]
 
 
 def main():
@@ -121,16 +126,19 @@ def main():
     options = {"cwd": ROOT, "env": env, "check": True}
     subprocess.run(["docker", "compose", "version", "--short"], **options)
     subprocess.run(["docker", "info", "--format", "Docker Engine {{.ServerVersion}}"], **options)
-    url = None
     if ENV_FILE.exists():
         if not ENV_FILE.is_file():
             raise RuntimeError(".env 必须是普通文件。")
-        print("使用已有 .env。如从旧版升级，请先按 README 补齐 ADMIN_USERNAME 和 ADMIN_PASSWORD。", flush=True)
+        print("使用已有 .env。", flush=True)
     else:
-        url = configure()
-    subprocess.run([*COMPOSE, "config", "--quiet"], **options)
+        configure()
+    rendered = subprocess.run([*COMPOSE, "config", "--format", "json"], stdout=subprocess.PIPE,
+                              text=True, encoding="utf-8", **options)
+    urls = admin_urls(json.loads(rendered.stdout)["services"]["gateway"]["environment"])
     subprocess.run([*COMPOSE, "up", "-d", "--build", "--wait"], **options)
-    print(f"部署成功。Web 管理入口 {url}" if url else "部署成功。Web 管理入口沿用 .env 中的地址和端口。")
+    print("部署成功。请登录 Web 后台，在「客户端配置」中创建代理用户。")
+    for url in urls:
+        print(f"Web 管理入口 {url}")
 
 
 if __name__ == "__main__":

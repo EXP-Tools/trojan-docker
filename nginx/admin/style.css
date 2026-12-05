@@ -56,6 +56,13 @@ button.danger { color: var(--danger); }
 :focus-visible { outline: 3px solid #987991; outline-offset: 3px; }
 .panel { padding: 19px 22px; min-width: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--white); box-shadow: 0 10px 32px #30243109; }
 .storage, .connection-history { margin-top: 14px; }
+.resource-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+.resource-metric { min-width: 0; padding: 10px 12px; background: var(--paper); border-radius: 6px; }
+.resource-metric strong { display: block; font-size: clamp(17px, 2.5vw, 25px); }
+.resource-metric meter { display: block; width: 100%; height: 10px; margin: 3px 0 4px; }
+.resource-metric meter::-webkit-meter-bar { border: 0; background: var(--line); }
+.resource-metric meter::-webkit-meter-optimum-value { background: var(--accent); }
+.resource-metric meter::-moz-meter-bar { background: var(--accent); }
 .storage-metrics { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 12px 0; }
 .storage-metrics dd { margin: 1px 0 0; font-size: 20px; font-weight: 650; }
 #storage-last:not(:empty) { margin-top: 4px; }
@@ -109,11 +116,25 @@ input, select { min-width: 0; width: 100%; min-height: 37px; padding: 8px 10px; 
 #feedback { position: fixed; bottom: 18px; right: 18px; max-width: min(460px, calc(100% - 36px)); background: var(--nav); color: white; border-radius: 6px; padding: 12px 18px; box-shadow: 0 6px 24px #1f394847; }
 .form-error:empty { display: none; }
 .client-panel { max-width: 760px; }
-.client-form { display: grid; grid-template-columns: minmax(125px, 1fr) minmax(0, 1.7fr) auto; align-items: end; gap: 12px; }
+.client-panel + .client-panel { margin-top: 16px; }
+.user-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.user-form label { display: grid; gap: 5px; min-width: 0; font-weight: 650; }
+.user-form input { width: min(220px, 100%); }
+.user-list { display: grid; gap: 6px; list-style: none; margin: 12px 0 0; padding: 0; max-height: 245px; overflow: auto; }
+.user-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; background: var(--paper); border-radius: 5px; }
+.user-list li span { overflow-wrap: anywhere; }
+.user-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.client-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(125px, 1fr) minmax(0, 1.7fr) auto; align-items: end; gap: 12px; }
 .client-form label { display: grid; gap: 5px; font-weight: 650; }
 .client-panel .form-error:not(:empty) { margin-top: 12px; }
 .client-result { display: grid; gap: 14px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .client-result img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); }
+.client-qr-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.qr-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 37px; margin-bottom: 8px; }
+.qr-heading h2 { font-size: 15px; }
+.sponsor-switch { display: flex; flex-wrap: wrap; gap: 5px; }
+.sponsor-switch button { min-height: 32px; padding: 4px 9px; }
+.sponsor-switch button[aria-pressed="true"] { background: var(--tint); border-color: var(--accent); color: var(--accent); }
 #client-json { width: 100%; padding: 9px 11px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 5px; resize: vertical; }
 .client-json-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .client-steps { min-width: 0; margin: 0; padding-inline-start: 20px; }
@@ -133,6 +154,7 @@ input, select { min-width: 0; width: 100%; min-height: 37px; padding: 8px 10px; 
   .panel { padding: 15px 13px; }
   .heading { align-items: start; flex-direction: column; }
   .metrics > div + div { padding-left: 9px; }
+  .client-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 @media (max-width: 485px) {
   .domain-probe label { flex-basis: 100%; }
@@ -141,4 +163,5 @@ input, select { min-width: 0; width: 100%; min-height: 37px; padding: 8px 10px; 
   .probe-result { text-align: left; }
   .client-form { grid-template-columns: minmax(0, 1fr); }
   .client-form button { justify-self: start; }
+  .client-qr-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 }

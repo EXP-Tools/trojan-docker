@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from certificates import RUN, STATE, TLS, command
+from proxy_users import write_private_json
 from storage import logged_process
 
 BASE = Path("/opt/gateway")
@@ -87,9 +88,9 @@ async def public_probe_addresses(domain):
 
 
 class Proxy:
-    def __init__(self, domain, password, connection_history):
+    def __init__(self, domain, users, connection_history):
         self.domain = domain
-        self.password = password
+        self.users = users
         self.connection_history = connection_history
         self.process = None
         self.disabled = STATE / "proxy-disabled"
@@ -107,11 +108,13 @@ class Proxy:
         saved = json.loads(self.block_path.read_text()) if self.block_path.exists() else []
         self.blocked = {ipaddress.ip_network(value) for value in saved}
         self.clear()
-        config = json.loads((BASE / "server.json").read_text())
-        config["password"] = [password]
+        self.server_config = json.loads((BASE / "server.json").read_text())
         self.config = RUN / "server.json"
-        self.config.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
-        self.config.chmod(0o600)
+        self.write_config(self.users.saved)
+
+    def write_config(self, saved):
+        passwords = [user["password"] for user in self.users.active(saved).values()]
+        write_private_json(self.config, {**self.server_config, "password": passwords})
 
     @property
     def online(self):
@@ -144,9 +147,34 @@ class Proxy:
         async with self.lock:
             if self.desired:
                 await command("trojan", "-t", "-c", self.config)
-                self.disconnect_all()
-                await stop_process(self.process)
-                await self.start()
+                await self.restart()
+
+    async def restart(self):
+        self.disconnect_all()
+        await stop_process(self.process)
+        await self.start()
+
+    async def update_users(self, change, value):
+        async with self.lock:
+            previous = self.users.saved
+            candidate, key = change(value)
+            if self.users.active(candidate) == self.users.active(previous):
+                self.users.save(candidate)
+                return {"id": key, "users": self.users.public()}
+            self.write_config(candidate)
+            restarting = False
+            try:
+                await command("trojan", "-t", "-c", self.config)
+                if self.desired:
+                    restarting = True
+                    await self.restart()
+                self.users.save(candidate)
+            except (OSError, RuntimeError, TimeoutError, asyncio.CancelledError):
+                self.write_config(previous)
+                if restarting:
+                    await self.restart()
+                raise
+            return {"id": key, "users": self.users.public()}
 
     async def monitor(self):
         while True:
@@ -294,6 +322,9 @@ class Proxy:
 
     @asynccontextmanager
     async def probe_client(self):
+        user = next(iter(self.users.active().values()), None)
+        if user is None:
+            raise RuntimeError("请先新增一个代理用户")
         ca = RUN / "probe-ca.pem"
         path = RUN / "client.json"
         process = None
@@ -305,7 +336,7 @@ class Proxy:
                 "local_addr": "127.0.0.1", "local_port": SOCKS_PORT,
                 "remote_addr": "127.0.0.1" if 4 in self.families else "::1",
                 "remote_port": RELAY_PORT,
-                "password": [self.password], "log_level": 2,
+                "password": [user["password"]], "log_level": 2,
                 "ssl": {
                     "verify": True, "verify_hostname": True, "sni": self.domain,
                     "cert": str(ca), "alpn": ["http/1.1"],
