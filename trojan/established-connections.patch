@@ -1,0 +1,103 @@
+--- a/src/session/serversession.h
++++ b/src/session/serversession.h
+@@ -21,6 +21,7 @@
+ #define _SERVERSESSION_H_
+ 
+ #include "session.h"
++#include <array>
+ #include <boost/asio/ssl.hpp>
+ #include "core/authenticator.h"
+ 
+@@ -38,6 +39,11 @@
+     Authenticator *auth;
+     std::string auth_password;
+     const std::string &plain_http_response;
++    // The loopback relay prefixes the TLS stream with its session ID and peer IP.
++    std::array<unsigned char, 24> peer_metadata{};
++    bool connection_reported = false;
++    void handshake();
++    void report_connected();
+     void destroy();
+     void in_async_read();
+     void in_async_write(const std::string &data);
+--- a/src/session/serversession.cpp
++++ b/src/session/serversession.cpp
+@@ -20,6 +20,8 @@
+ #include "serversession.h"
+ #include "proto/trojanrequest.h"
+ #include "proto/udppacket.h"
++#include <boost/asio/read.hpp>
++#include <cstdio>
+ using namespace std;
+ using namespace boost::asio::ip;
+ using namespace boost::asio::ssl;
+@@ -46,6 +48,18 @@
+         return;
+     }
+     auto self = shared_from_this();
++    boost::asio::async_read(accept_socket(), boost::asio::buffer(peer_metadata),
++                            [this, self](const boost::system::error_code error, size_t) {
++        if (error) {
++            destroy();
++            return;
++        }
++        handshake();
++    });
++}
++
++void ServerSession::handshake() {
++    auto self = shared_from_this();
+     in_socket.async_handshake(stream_base::server, [this, self](const boost::system::error_code error) {
+         if (error) {
+             Log::log_with_endpoint(in_endpoint, "SSL handshake failed: " + error.message(), Log::ERROR);
+@@ -63,6 +77,15 @@
+     });
+ }
+ 
++void ServerSession::report_connected() {
++    if (!connection_reported) {
++        connection_reported = true;
++        // The manager reads binary events from stdout and diagnostic logs from stderr.
++        std::fwrite(peer_metadata.data(), 1, peer_metadata.size(), stdout);
++        std::fflush(stdout);
++    }
++}
++
+ void ServerSession::in_async_read() {
+     auto self = shared_from_this();
+     in_socket.async_read_some(boost::asio::buffer(in_read_buf, MAX_LENGTH), [this, self](const boost::system::error_code error, size_t length) {
+@@ -128,6 +151,7 @@
+             destroy();
+             return;
+         }
++        report_connected();
+         udp_sent();
+     });
+ }
+@@ -183,7 +207,7 @@
+         }
+         sent_len += out_write_buf.length();
+         auto self = shared_from_this();
+-        resolver.async_resolve(query_addr, query_port, [this, self, query_addr, query_port](const boost::system::error_code error, const tcp::resolver::results_type& results) {
++        resolver.async_resolve(query_addr, query_port, [this, self, query_addr, query_port, valid](const boost::system::error_code error, const tcp::resolver::results_type& results) {
+             if (error || results.empty()) {
+                 Log::log_with_endpoint(in_endpoint, "cannot resolve remote server hostname " + query_addr + ": " + error.message(), Log::ERROR);
+                 destroy();
+@@ -219,13 +243,16 @@
+                 out_socket.set_option(fastopen_connect(true), ec);
+             }
+ #endif // TCP_FASTOPEN_CONNECT
+-            out_socket.async_connect(*iterator, [this, self, query_addr, query_port](const boost::system::error_code error) {
++            out_socket.async_connect(*iterator, [this, self, query_addr, query_port, valid](const boost::system::error_code error) {
+                 if (error) {
+                     Log::log_with_endpoint(in_endpoint, "cannot establish connection to remote server " + query_addr + ':' + query_port + ": " + error.message(), Log::ERROR);
+                     destroy();
+                     return;
+                 }
+                 Log::log_with_endpoint(in_endpoint, "tunnel established");
++                if (valid) {
++                    report_connected();
++                }
+                 status = FORWARD;
+                 out_async_read();
+                 if (!out_write_buf.empty()) {

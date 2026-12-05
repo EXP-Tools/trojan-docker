@@ -14,6 +14,9 @@ const addressSelect = byId('client-address');
 const userSelect = byId('client-user');
 const createClient = clientForm.querySelector('button');
 const sponsorButtons = [...document.querySelectorAll('[data-sponsor]')];
+const billingForm = byId('billing-form');
+const billingKey = byId('billing-key');
+const billingMoney = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'USD' });
 let csrf = '';
 let state = null;
 let pollTimer;
@@ -24,6 +27,9 @@ let historyPending = false;
 let usersReady = false;
 let usersPending = false;
 let clientPending = false;
+let billingPending = false;
+let billingConfigured = false;
+let billingTimer;
 
 async function api(path, method = 'GET', data = null) {
   const options = { method };
@@ -43,6 +49,8 @@ async function api(path, method = 'GET', data = null) {
 function showLogin() {
   csrf = '';
   clearTimeout(pollTimer);
+  clearTimeout(billingTimer);
+  billingKey.value = '';
   window.location.replace('../');
 }
 
@@ -64,6 +72,9 @@ function openSection() {
   renderChart();
   if (section === 'connections') refreshHistory();
   if (section === 'clients') refreshUsers();
+  clearTimeout(billingTimer);
+  if (section === 'billing') loadBilling();
+  else billingKey.value = '';
 }
 
 function announce(message) {
@@ -565,6 +576,46 @@ async function copyField(field, label) {
     announce(`${label}已选中，请使用系统复制快捷键`);
   }
 }
+
+async function loadBilling(mode = 'status') {
+  if (!csrf || billingPending) return;
+  billingPending = true;
+  clearTimeout(billingTimer);
+  byId('billing-save').disabled = true;
+  byId('billing-refresh').disabled = true;
+  byId('billing-error').textContent = '';
+  const path = `billing/${byId('billing-provider').value}`;
+  try {
+    const result = mode === 'save' ? await api(path, 'POST', { api_key: billingKey.value.trim() })
+      : mode === 'refresh' ? await api(`${path}/refresh`, 'POST') : await api(path);
+    if (mode === 'save') billingKey.value = '';
+    billingConfigured = Boolean(result.key_hint);
+    byId('billing-configured').textContent = billingConfigured ? `已配置 ${result.key_hint}` : '尚未配置 API Key';
+    const amounts = result.account;
+    const amountDue = amounts?.balance_kind === 'due';
+    byId('billing-balance-label').textContent = amountDue ? '待付账款' : '可用额度';
+    byId('billing-balance').classList.toggle('bad', amountDue);
+    for (const [id, value] of [['billing-balance', amounts?.balance_amount], ['billing-pending', amounts?.pending_charges],
+      ['billing-estimate', amounts?.estimated_month]]) {
+      byId(id).textContent = value == null ? '—' : billingMoney.format(Number(value));
+    }
+    byId('billing-updated').textContent = amounts ? `最近查询 ${formatTime(amounts.updated_at)}` : '';
+    byId('billing-error').textContent = result.error || '';
+  } catch (error) {
+    byId('billing-error').textContent = error.message;
+  } finally {
+    billingPending = false;
+    byId('billing-save').disabled = false;
+    byId('billing-refresh').disabled = !billingConfigured;
+    if (csrf && !document.querySelector('[data-view="billing"]').hidden) billingTimer = setTimeout(loadBilling, 300000);
+  }
+}
+
+billingForm.addEventListener('submit', event => {
+  event.preventDefault();
+  loadBilling('save');
+});
+byId('billing-refresh').addEventListener('click', () => loadBilling('refresh'));
 byId('client-copy').addEventListener('click', () => copyField(byId('client-link'), '链接'));
 byId('client-json-copy').addEventListener('click', () => copyField(byId('client-json'), '配置'));
 byId('client-json-download').addEventListener('click', () => {

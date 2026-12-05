@@ -1,3 +1,20 @@
+FROM ubuntu:24.04 AS trojan-builder
+
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates curl cmake g++ make patch libboost-program-options-dev libboost-system-dev libssl-dev
+
+WORKDIR /build/trojan
+COPY trojan/established-connections.patch /build/established-connections.patch
+RUN curl --fail --silent --show-error --location --retry 3 \
+        https://archive.ubuntu.com/ubuntu/pool/universe/t/trojan/trojan_1.16.0.orig.tar.gz -o /build/trojan.tar.gz \
+    && echo '86cdb2685bb03a63b62ce06545c41189952f1ec4a0cd9147450312ed70956cbc  /build/trojan.tar.gz' | sha256sum -c \
+    && tar -xf /build/trojan.tar.gz --strip-components=1 \
+    && patch -p1 < /build/established-connections.patch \
+    && cmake -S . -B out -DENABLE_MYSQL=OFF \
+    && cmake --build out --parallel 1 \
+    && strip out/trojan
+
 FROM ubuntu:24.04
 
 RUN apt-get update \
@@ -17,6 +34,7 @@ RUN apt-get update \
     && ln -sf /run/trojan/gai.conf /etc/gai.conf
 
 WORKDIR /opt/gateway
+COPY --from=trojan-builder /build/trojan/out/trojan /usr/local/bin/trojan-gateway
 COPY trojan/etc/config.json ./server.json
 COPY trojan/manager/ ./
 COPY nginx/etc/camouflage_site.conf ./nginx.conf

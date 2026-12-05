@@ -29,6 +29,7 @@
         <a href="#certificate" data-section="certificate">证书管理</a>
         <a href="#probes" data-section="probes">连通性测试</a>
         <a href="#clients" data-section="clients">客户端配置</a>
+        <a href="#billing" data-section="billing">余额查询</a>
         <a href="https://github.com/EXP-Tools/trojan-docker/wiki" target="_blank" rel="noopener noreferrer">使用手册</a>
       </nav>
     </aside>
@@ -122,7 +123,7 @@
             <h2 id="history-title">最近 7 天接入 IP</h2>
             <span class="sub" id="history-total"></span>
           </div>
-          <p class="sub">按来源 IP 汇总代理端口接受的 TCP 连接，包含探测和普通 HTTPS 回落。</p>
+          <p class="sub">按来源 IP 汇总通过代理认证且成功建立转发的连接。</p>
           <div class="table-wrap">
             <table aria-labelledby="history-title">
               <thead><tr><th scope="col">来源 IP</th><th scope="col">最近连接时间</th><th scope="col">7 天累计连接次数</th><th scope="col">归属地</th><th scope="col">操作</th></tr></thead>
@@ -164,6 +165,44 @@
           <ul class="probe-list" id="probes"></ul>
           <p id="probe-error" class="form-error" role="status"></p>
         </div>
+      </section>
+
+      <section data-view="billing" aria-labelledby="billing-title" hidden>
+        <div class="heading"><h1 id="billing-title">余额查询</h1></div>
+        <section class="panel client-panel" aria-labelledby="billing-provider-title">
+          <div class="section-title">
+            <h2 id="billing-provider-title">账单概况</h2>
+            <button id="billing-refresh" type="button" disabled>刷新余额</button>
+          </div>
+          <dl class="billing-metrics">
+            <div><dt id="billing-balance-label">可用额度</dt><dd class="mono" id="billing-balance">—</dd></div>
+            <div><dt>本月待出账费用</dt><dd class="mono" id="billing-pending">—</dd></div>
+            <div><dt>本月预计费用</dt><dd class="mono" id="billing-estimate">—</dd></div>
+          </dl>
+          <p class="sub">预计费用按 UTC 本月已过时长和待出账费用线性推算。月初不足一天时暂不估算。</p>
+          <p class="sub" id="billing-updated" role="status"></p>
+        </section>
+        <section class="panel client-panel" aria-labelledby="billing-config-title">
+          <h2 id="billing-config-title">平台配置</h2>
+          <form id="billing-form" class="billing-form" autocomplete="off">
+            <div class="billing-field">
+              <label for="billing-provider">平台</label>
+              <select id="billing-provider" name="provider"><option value="vultr">Vultr</option></select>
+            </div>
+            <div class="billing-field">
+              <label for="billing-key">API Key</label>
+              <input id="billing-key" type="password" name="api_key" autocomplete="new-password"
+                spellcheck="false" autocapitalize="off" minlength="8" maxlength="512" required>
+            </div>
+            <button id="billing-save" type="submit" class="primary">保存并查询</button>
+          </form>
+          <p class="sub" id="billing-configured" role="status">正在读取配置…</p>
+          <p class="form-error" id="billing-error" role="status"></p>
+          <p class="sub">在 Vultr 控制台生成 Key，并将服务器出口 IP 加入 API 白名单。
+            <a href="https://docs.vultr.com/platform/other/api/current-user/new-api-key" target="_blank" rel="noopener noreferrer">创建 API Key</a>
+            · <a href="https://docs.vultr.com/platform/other/api/manage-api-access-control" target="_blank" rel="noopener noreferrer">设置 IP 白名单</a>
+          </p>
+        </section>
       </section>
 
       <section data-view="clients" aria-labelledby="clients-title" hidden>

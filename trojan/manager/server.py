@@ -13,6 +13,7 @@ from collections import OrderedDict, deque
 
 from aiohttp import web
 
+from billing import BillingError, VultrBilling
 from certificates import RUN, STATE, Certificates, command
 from client_config import make_client_config
 from connection_history import ConnectionHistory
@@ -53,6 +54,7 @@ class Admin:
         self.public_port = public_port
         self.storage = storage
         self.resources = HostResources(STATE)
+        self.billing = VultrBilling(STATE / "vultr-billing.json")
         self.sessions = {}
         self.failures = OrderedDict()
         self.global_failures = deque()
@@ -77,6 +79,9 @@ class Admin:
             web.post(r"/api/connections/{action:block|unblock}", self.block),
             web.post("/api/probes", self.probes),
             web.post("/api/probes/domain", self.probe_domain),
+            web.get("/api/billing/vultr", self.billing_status),
+            web.post("/api/billing/vultr/refresh", self.billing_status),
+            web.post("/api/billing/vultr", self.save_billing),
         ])
 
     @staticmethod
@@ -109,6 +114,22 @@ class Admin:
 
     async def health(self, request):
         return web.Response(text="ok\n")
+
+    async def billing_status(self, request):
+        data = await self.billing.status(force=request.method == "POST")
+        return web.json_response(data, headers={"Cache-Control": "no-store"})
+
+    async def save_billing(self, request):
+        try:
+            data = await self.billing.save((await self.payload(request)).get("api_key"))
+        except ValueError as error:
+            return self.error(str(error), 400)
+        except BillingError as error:
+            return self.error(str(error), 502)
+        except OSError:
+            logging.warning("Could not save Vultr billing configuration")
+            return self.error("无法保存 API Key，请检查状态卷权限。", 500)
+        return web.json_response(data, headers={"Cache-Control": "no-store"})
 
     async def login(self, request):
         now = time.monotonic()
@@ -409,7 +430,7 @@ async def main(storage):
     admin_digest = digest(admin_password)
     if any(hmac.compare_digest(digest(user["password"]), admin_digest) for user in users.saved.values()):
         raise SystemExit("代理密码与 Web 密码必须不同")
-    history = ConnectionHistory(STATE / "connection-history.sqlite3")
+    history = ConnectionHistory(STATE / "established-connections.sqlite3")
     proxy = Proxy(certificates.client_name, users, history)
 
     async def reload_services():

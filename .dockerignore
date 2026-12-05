@@ -1,6 +1,7 @@
 **
 !trojan/
 !trojan/Dockerfile
+!trojan/established-connections.patch
 !trojan/etc/
 !trojan/etc/config.json
 !trojan/manager/
