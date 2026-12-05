@@ -13,6 +13,7 @@ const clientForm = byId('client-form');
 const addressSelect = byId('client-address');
 const userSelect = byId('client-user');
 const createClient = clientForm.querySelector('button');
+const sponsorButtons = [...document.querySelectorAll('[data-sponsor]')];
 let csrf = '';
 let state = null;
 let pollTimer;
@@ -501,6 +502,7 @@ byId('user-form').addEventListener('submit', event => {
 
 function clearClientResult() {
   byId('client-result').hidden = true;
+  byId('client-qr-layout').hidden = true;
   byId('client-json-result').hidden = true;
   byId('client-link').value = '';
   byId('client-json').value = '';
@@ -527,7 +529,7 @@ clientForm.addEventListener('submit', async event => {
       return;
     }
     const image = byId('client-qr');
-    image.hidden = !qr;
+    byId('client-qr-layout').hidden = !qr;
     if (qr) image.src = 'data:image/png;base64,' + qr;
     byId('client-link').value = url;
     byId('client-hint').textContent = !qr ? '链接过长，请复制后导入。' : data.client === 'shadowrocket'
@@ -540,6 +542,17 @@ clientForm.addEventListener('submit', async event => {
     renderClientControls();
   }
 });
+
+for (const button of sponsorButtons) {
+  button.addEventListener('click', () => {
+    for (const option of sponsorButtons) {
+      const active = option === button;
+      option.setAttribute('aria-pressed', active);
+      byId(`sponsor-${option.dataset.sponsor}`).hidden = !active;
+    }
+  });
+}
+
 async function copyField(field, label) {
   try {
     await navigator.clipboard.writeText(field.value);

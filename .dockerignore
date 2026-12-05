@@ -14,6 +14,8 @@
 !nginx/admin/index.html
 !nginx/admin/style.css
 !nginx/admin/app.js
+!nginx/admin/sponsor-alipay.png
+!nginx/admin/sponsor-wechat.png
 !nginx/login/
 !nginx/login/index.html
 !nginx/login/style.css
