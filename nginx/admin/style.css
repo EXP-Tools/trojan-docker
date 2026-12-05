@@ -85,9 +85,10 @@ button.danger { color: var(--danger); }
 .history-pages { display: flex; align-items: center; justify-content: end; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .history-source { margin-top: 8px; }
 .history-source a { color: var(--accent); }
+.client-access-heading { flex-wrap: wrap; }
 .family-settings { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
 .family-toggle[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--tint); }
-.family-help { display: grid; gap: 3px; margin: 10px 0 14px; }
+.family-help { display: grid; gap: 3px; margin: 10px 0 0; }
 .family-help strong { margin-right: 4px; color: var(--ink); }
 table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
 th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); }
@@ -131,9 +132,9 @@ input, select { min-width: 0; width: 100%; min-height: 37px; padding: 8px 10px; 
 #billing-updated:not(:empty) { margin-top: 4px; }
 #billing-configured ~ .sub { margin-top: 6px; }
 [data-view="billing"] .sub a { color: var(--accent); }
-.user-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.user-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: 12px; align-items: end; }
 .user-form label { display: grid; gap: 5px; min-width: 0; font-weight: 650; }
-.user-form input { width: min(220px, 100%); }
+.user-form :is(input, button) { min-height: 42px; }
 .user-list { display: grid; gap: 6px; list-style: none; margin: 12px 0 0; padding: 0; max-height: 245px; overflow: auto; }
 .user-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; background: var(--paper); border-radius: 5px; }
 .user-list li span { overflow-wrap: anywhere; }
@@ -171,6 +172,7 @@ input, select { min-width: 0; width: 100%; min-height: 37px; padding: 8px 10px; 
   .client-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 @media (max-width: 485px) {
+  .user-form { grid-template-columns: minmax(0, 1fr); }
   .billing-metrics, .billing-form { grid-template-columns: minmax(0, 1fr); }
   .billing-metrics > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: baseline; gap: 8px; }
   .billing-metrics dd { margin: 0; text-align: right; }
