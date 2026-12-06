@@ -94,31 +94,31 @@
       </section>
 
       <section data-view="connections" aria-labelledby="connections-title" hidden>
-        <div class="heading"><h1 id="connections-title">连接会话</h1><span id="connection-summary" class="sub"></span></div>
-        <div class="panel">
+        <div class="heading"><h1 id="connections-title">连接会话</h1></div>
+        <section class="panel" aria-labelledby="blocked-title">
+          <div class="section-title"><h2 id="blocked-title">已封禁 IP</h2></div>
           <form id="block-form" class="block-form">
             <label for="network">禁止来源</label>
             <input id="network" name="network" placeholder="IP 地址或 CIDR" maxlength="100" required>
             <button class="danger" type="submit">封禁</button>
           </form>
           <div class="table-wrap">
-            <table aria-label="活动会话">
-              <thead><tr><th>来源 IP</th><th>连接时间</th><th>下行</th><th>上行</th><th>操作</th></tr></thead>
-              <tbody id="sessions"></tbody>
+            <table aria-labelledby="blocked-title">
+              <thead><tr><th scope="col">IP 或 CIDR</th><th scope="col">操作</th></tr></thead>
+              <tbody id="blocked"><tr><td colspan="2">加载中…</td></tr></tbody>
             </table>
           </div>
-          <ul class="rule-list" id="blocked" aria-label="已封禁来源"></ul>
-        </div>
+        </section>
         <section class="panel connection-history" aria-labelledby="history-title">
           <div class="section-title">
-            <h2 id="history-title">最近 7 天接入 IP</h2>
+            <h2 id="history-title">最近 7 天接入会话</h2>
             <span class="sub" id="history-total"></span>
           </div>
-          <p class="sub">按来源 IP 汇总通过代理认证且成功建立转发的连接。</p>
+          <p class="sub">按来源 IP 和连接账号汇总成功建立的代理连接。</p>
           <div class="table-wrap">
             <table aria-labelledby="history-title">
-              <thead><tr><th scope="col">来源 IP</th><th scope="col">最近连接时间</th><th scope="col">7 天累计连接次数</th><th scope="col">归属地</th><th scope="col">操作</th></tr></thead>
-              <tbody id="history-rows"><tr><td colspan="5">加载中…</td></tr></tbody>
+              <thead><tr><th scope="col">来源 IP</th><th scope="col">连接账号</th><th scope="col">最近连接时间</th><th scope="col">7 天累计连接次数</th><th scope="col">归属地</th><th scope="col">操作</th></tr></thead>
+              <tbody id="history-rows"><tr><td colspan="6">加载中…</td></tr></tbody>
             </table>
           </div>
           <div class="history-pages" id="history-pages" hidden>
@@ -128,6 +128,18 @@
           </div>
           <p class="sub history-source"><a href="https://db-ip.com/" target="_blank" rel="noopener noreferrer">国家或地区及城市数据来自 DB-IP</a>，仅供参考。</p>
           <p id="history-error" class="form-error" role="status"></p>
+        </section>
+        <section class="panel active-sessions" aria-labelledby="active-sessions-title">
+          <div class="section-title">
+            <h2 id="active-sessions-title">当前活动会话</h2>
+            <span id="connection-summary" class="sub"></span>
+          </div>
+          <div class="table-wrap">
+            <table aria-labelledby="active-sessions-title">
+              <thead><tr><th scope="col">来源 IP</th><th scope="col">连接时间</th><th scope="col">下行</th><th scope="col">上行</th><th scope="col">操作</th></tr></thead>
+              <tbody id="sessions"><tr><td colspan="5">加载中…</td></tr></tbody>
+            </table>
+          </div>
         </section>
       </section>
 

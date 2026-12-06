@@ -1,3 +1,34 @@
+--- a/src/core/config.h
++++ b/src/core/config.h
+@@ -39,7 +39,7 @@
+     uint16_t remote_port;
+     std::string target_addr;
+     uint16_t target_port;
+-    std::map<std::string, std::string> password;
++    std::map<std::string, uint8_t> password;
+     int udp_timeout;
+     Log::Level log_level;
+     class SSLConfig {
+--- a/src/core/config.cpp
++++ b/src/core/config.cpp
+@@ -58,11 +58,14 @@
+     remote_port = tree.get("remote_port", uint16_t());
+     target_addr = tree.get("target_addr", string());
+     target_port = tree.get("target_port", uint16_t());
+-    map<string, string>().swap(password);
++    password.clear();
++    uint8_t slot = 0;
+     if (tree.get_child_optional("password")) {
+         for (auto& item: tree.get_child("password")) {
+-            string p = item.second.get_value<string>();
+-            password[SHA224(p)] = p;
++            if (slot == UINT8_MAX) {
++                throw runtime_error("too many configured passwords");
++            }
++            password[SHA224(item.second.get_value<string>())] = ++slot;
+         }
+     }
+     udp_timeout = tree.get("udp_timeout", 60);
 --- a/src/session/serversession.h
 +++ b/src/session/serversession.h
 @@ -21,6 +21,7 @@
@@ -12,8 +43,8 @@
      Authenticator *auth;
      std::string auth_password;
      const std::string &plain_http_response;
-+    // The loopback relay prefixes the TLS stream with its session ID and peer IP.
-+    std::array<unsigned char, 24> peer_metadata{};
++    // The relay sends the session ID and peer IP. The server appends a password slot to the event.
++    std::array<unsigned char, 25> established_event{};
 +    bool connection_reported = false;
 +    void handshake();
 +    void report_connected();
@@ -35,7 +66,7 @@
          return;
      }
      auto self = shared_from_this();
-+    boost::asio::async_read(accept_socket(), boost::asio::buffer(peer_metadata),
++    boost::asio::async_read(accept_socket(), boost::asio::buffer(established_event.data(), established_event.size() - 1),
 +                            [this, self](const boost::system::error_code error, size_t) {
 +        if (error) {
 +            destroy();
@@ -58,7 +89,7 @@
 +    if (!connection_reported) {
 +        connection_reported = true;
 +        // The manager reads binary events from stdout and diagnostic logs from stderr.
-+        std::fwrite(peer_metadata.data(), 1, peer_metadata.size(), stdout);
++        std::fwrite(established_event.data(), 1, established_event.size(), stdout);
 +        std::fflush(stdout);
 +    }
 +}
@@ -74,7 +105,21 @@
          udp_sent();
      });
  }
-@@ -183,7 +207,7 @@
+@@ -146,10 +170,11 @@
+                     Log::log_with_endpoint(in_endpoint, "authenticated by authenticator (" + req.password.substr(0, 7) + ')', Log::INFO);
+                 }
+             } else {
+-                Log::log_with_endpoint(in_endpoint, "authenticated as " + password_iterator->second, Log::INFO);
++                established_event.back() = password_iterator->second;
++                Log::log_with_endpoint(in_endpoint, "authenticated by configured password", Log::INFO);
+             }
+             if (!valid) {
+-                Log::log_with_endpoint(in_endpoint, "valid trojan request structure but possibly incorrect password (" + req.password + ')', Log::WARN);
++                Log::log_with_endpoint(in_endpoint, "valid trojan request structure but possibly incorrect password", Log::WARN);
+             }
+         }
+         string query_addr = valid ? req.address.address : config.remote_addr;
+@@ -183,7 +208,7 @@
          }
          sent_len += out_write_buf.length();
          auto self = shared_from_this();
@@ -83,7 +128,7 @@
              if (error || results.empty()) {
                  Log::log_with_endpoint(in_endpoint, "cannot resolve remote server hostname " + query_addr + ": " + error.message(), Log::ERROR);
                  destroy();
-@@ -219,13 +243,16 @@
+@@ -219,13 +244,16 @@
                  out_socket.set_option(fastopen_connect(true), ec);
              }
  #endif // TCP_FASTOPEN_CONNECT
