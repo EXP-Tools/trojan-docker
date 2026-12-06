@@ -6,6 +6,7 @@ import logging
 import socket
 import time
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 
 from certificates import RUN, STATE, TLS, command
@@ -18,6 +19,7 @@ SERVER_PORT = 1443
 RELAY_PORT = 4443
 SOCKS_PORT = 1080
 PEER_METADATA_SIZE = 24
+ESTABLISHED_EVENT_SIZE = PEER_METADATA_SIZE + 1
 NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
 SITES = {
     "Google": "https://www.google.com/generate_204",
@@ -115,8 +117,10 @@ class Proxy:
         self.write_config(self.users.saved)
 
     def write_config(self, saved):
-        passwords = [user["password"] for user in self.users.active(saved).values()]
+        active = self.users.active(saved)
+        passwords = [user["password"] for user in active.values()]
         write_private_json(self.config, {**self.server_config, "password": passwords})
+        self.connection_accounts = tuple((key, user["name"]) for key, user in active.items())
 
     @property
     def online(self):
@@ -125,7 +129,8 @@ class Proxy:
     async def start(self):
         if self.online:
             return
-        self.process = await logged_process(TROJAN_SERVER, "-c", self.config, consume_stdout=self.established_connections)
+        consume = partial(self.established_connections, accounts=self.connection_accounts)
+        self.process = await logged_process(TROJAN_SERVER, "-c", self.config, consume_stdout=consume)
         try:
             await wait_for_port(SERVER_PORT, self.process)
         except (RuntimeError, OSError):
@@ -263,21 +268,24 @@ class Proxy:
             },
         }
 
-    async def established_connections(self, reader):
+    async def established_connections(self, reader, accounts):
         while True:
             try:
-                metadata = await reader.readexactly(PEER_METADATA_SIZE)
+                event = await reader.readexactly(ESTABLISHED_EVENT_SIZE)
             except asyncio.IncompleteReadError:
                 return
-            session_id = int.from_bytes(metadata[:8], "big")
-            ipv6 = ipaddress.IPv6Address(metadata[8:])
+            session_id = int.from_bytes(event[:8], "big")
+            ipv6 = ipaddress.IPv6Address(event[8:PEER_METADATA_SIZE])
             address = ipv6.ipv4_mapped or ipv6
             if address.is_loopback:
                 continue
             session = self.sessions.get(session_id)
             if session is not None:
                 session["established"] = True
-            self.connection_history.record(address)
+            # The slot identifies the password's position in this process's config.
+            slot = event[-1]
+            account_id, name = accounts[slot - 1] if 0 < slot <= len(accounts) else ("", None)
+            self.connection_history.record(address, account_id, name)
 
     async def relay(self, reader, writer):
         ip = writer.get_extra_info("peername")[0]

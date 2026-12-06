@@ -110,6 +110,14 @@ function action(label, handler, className = '') {
   return button;
 }
 
+function emptyRow(message, columns) {
+  const row = node('tr');
+  const cell = node('td', message, 'sub');
+  cell.colSpan = columns;
+  row.append(cell);
+  return row;
+}
+
 function renderConnections() {
   const rows = state.sessions.map(session => {
     const row = node('tr');
@@ -122,21 +130,24 @@ function renderConnections() {
       node('td', size(session.down), 'mono'), node('td', size(session.up), 'mono'), controls);
     return row;
   });
-  if (!rows.length) {
-    const row = node('tr');
-    const cell = node('td', '暂无连接', 'sub');
-    cell.colSpan = 5;
-    row.append(cell);
-    rows.push(row);
-  }
+  if (!rows.length) rows.push(emptyRow('暂无活动会话', 5));
   // Avoid replacing a focused button while someone is using the table with a keyboard.
   if (!byId('sessions').contains(document.activeElement)) byId('sessions').replaceChildren(...rows);
   const rules = state.blocked.map(network => {
-    const entry = node('li');
-    entry.append(node('span', network, 'mono'),
-      action('解除', () => perform('connections/unblock', { network }, '封禁已解除')));
-    return entry;
+    const row = node('tr');
+    const controls = node('td');
+    const button = action('解封', async () => {
+      if (await perform('connections/unblock', { network }, '封禁已解除')) {
+        if (document.activeElement === button) byId('network').focus();
+        renderConnections();
+      }
+    });
+    button.setAttribute('aria-label', `解封 ${network}`);
+    controls.append(button);
+    row.append(node('td', network, 'mono'), controls);
+    return row;
   });
+  if (!rules.length) rules.push(emptyRow('暂无封禁 IP', 2));
   if (!byId('blocked').contains(document.activeElement)) byId('blocked').replaceChildren(...rules);
 }
 
@@ -146,8 +157,8 @@ async function refreshHistory(page = historyPage) {
   try {
     const data = await api(`connections/history?page=${page}`);
     historyPage = data.page;
-    byId('history-total').textContent = `${data.total} 个 IP`;
-    const rows = data.items.map(({ ip, at, count, location, city, blocked }) => {
+    byId('history-total').textContent = `${data.total} 条记录`;
+    const rows = data.items.map(({ ip, account, at, count, location, city, blocked }) => {
       const row = node('tr');
       const region = /^[A-Z]{2}$/.test(location) ? regionNames?.of(location) || location : location;
       const place = [region, city].filter(Boolean).join(' · ');
@@ -167,17 +178,11 @@ async function refreshHistory(page = historyPage) {
         button.setAttribute('aria-label', `封禁 ${ip}`);
         controls.append(button);
       }
-      row.append(node('td', ip, 'mono'), node('td', formatTime(at)),
+      row.append(node('td', ip, 'mono'), node('td', account || '未记录'), node('td', formatTime(at)),
         node('td', count.toLocaleString('zh-CN'), 'mono'), node('td', place || '暂无数据'), controls);
       return row;
     });
-    if (!rows.length) {
-      const row = node('tr');
-      const empty = node('td', '暂无接入记录', 'sub');
-      empty.colSpan = 5;
-      row.append(empty);
-      rows.push(row);
-    }
+    if (!rows.length) rows.push(emptyRow('暂无接入记录', 6));
     byId('history-rows').replaceChildren(...rows);
     byId('history-pages').hidden = data.pages <= 1;
     byId('history-position').textContent = `第 ${historyPage} / ${data.pages} 页`;

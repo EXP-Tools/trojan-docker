@@ -9,7 +9,10 @@ const sampleResources = {
   memory: { used_bytes: 304 * 1024 ** 2, total_bytes: 512 * 1024 ** 2, percent: 59.4 },
   disk: { used_bytes: 3 * 1024 ** 3, total_bytes: 10 * 1024 ** 3, percent: 30 },
 };
-const sampleUsers = () => [{ id: 'default', name: '示例用户', frozen: false }];
+const sampleUsers = () => [
+  { id: 'default', name: '示例用户', frozen: false },
+  { id: 'demo-backup', name: '备用用户', frozen: false },
+];
 const siteResults = [
   ['Google', 204, 142], ['GitHub', 200, 286], ['ChatGPT', 200, 318], ['Claude', 403, 110],
   ['Instagram', 200, 242], ['YouTube', 200, 197], ['Netflix', 200, 253],
@@ -18,9 +21,10 @@ const siteResults = [
 function samples() {
   const time = now();
   const peers = [
-    { ip: '2001:db8::42', at: time - 25, count: 23, location: 'CN' },
-    { ip: '192.0.2.18', at: time - 100, count: 7, location: 'SG' },
-    { ip: '203.0.113.24', at: time - 7700, count: 42, location: 'US' },
+    { ip: '2001:db8::42', at: time - 25, count: 23, location: 'CN', account: '示例用户' },
+    { ip: '192.0.2.18', at: time - 100, count: 7, location: 'SG', account: '示例用户' },
+    { ip: '2001:db8::42', at: time - 500, count: 4, location: 'CN', account: '备用用户' },
+    { ip: '203.0.113.24', at: time - 7700, count: 42, location: 'US', account: '备用用户' },
     { ip: '198.51.100.9', at: time - day, count: 2, location: 'JP' },
   ];
   return {

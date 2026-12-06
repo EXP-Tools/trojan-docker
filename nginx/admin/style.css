@@ -55,7 +55,7 @@ button.muted { background: transparent; border-color: transparent; color: var(--
 button.danger { color: var(--danger); }
 :focus-visible { outline: 3px solid #987991; outline-offset: 3px; }
 .panel { padding: 19px 22px; min-width: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--white); box-shadow: 0 10px 32px #30243109; }
-.storage, .connection-history { margin-top: 14px; }
+.storage, .connection-history, .active-sessions { margin-top: 14px; }
 .resource-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
 .resource-metric { min-width: 0; padding: 10px 12px; background: var(--paper); border-radius: 6px; }
 .resource-metric strong { display: block; font-size: clamp(17px, 2.5vw, 25px); }
@@ -97,11 +97,7 @@ td:last-child button + button { margin-left: 6px; }
 .block-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
 input, select { min-width: 0; width: 100%; min-height: 37px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 5px; color: var(--ink); background: var(--white); }
 .block-form input { width: min(220px, 100%); }
-.rule-list, .probe-list { list-style: none; margin: 12px 0 0; padding: 0; }
-.rule-list { display: flex; flex-wrap: wrap; gap: 8px; }
-.rule-list:empty { display: none; }
-.rule-list li { display: flex; align-items: center; gap: 6px; padding: 2px 2px 2px 8px; background: var(--paper); border-radius: 5px; }
-.rule-list button { min-height: 32px; }
+.probe-list { list-style: none; margin: 12px 0 0; padding: 0; }
 .domain-probe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .domain-probe label { font-weight: 650; white-space: nowrap; }
 .domain-probe input { width: auto; flex: 0 1 320px; }
