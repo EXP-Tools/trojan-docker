@@ -10,7 +10,7 @@
 
 以下为在线演示界面，使用示例数据。
 
-![海伦的禁书目录登录页](docs/screenshots/login.jpg)
+![海伦の禁書目録登录页](docs/screenshots/login.jpg)
 
 ![代理概况，显示流量、会话及 CPU、内存和磁盘使用率](docs/screenshots/dashboard.png)
 
