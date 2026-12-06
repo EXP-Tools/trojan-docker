@@ -1,5 +1,9 @@
 # trojan-docker
 
+> 一键部署 Trojan 代理 —— 「海伦の禁書目録」
+
+------
+
 用 Docker Compose 部署 Trojan 服务，支持域名、公网 IPv4 和 IPv6，包括只有 IPv6 出口的服务器。
 
 通过 HTTPS 后台管理代理用户、客户端配置、连接会话和证书，查看流量、系统资源、站点连通性和 Vultr 账单。
