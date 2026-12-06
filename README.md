@@ -8,7 +8,9 @@
 
 通过 HTTPS 后台管理代理用户、客户端配置、连接会话和证书，查看流量、系统资源、站点连通性和 Vultr 账单。
 
-[下载 v1.1.0](https://github.com/EXP-Tools/trojan-docker/releases/tag/v1.1.0) · [Docker Hub](https://hub.docker.com/r/expm02/trojan-docker/tags) · [使用手册](https://github.com/EXP-Tools/trojan-docker/wiki) · [在线演示](https://exp-tools.github.io/trojan-docker/)
+[v1.2.0 Release](https://github.com/EXP-Tools/trojan-docker/releases/tag/v1.2.0) · [Docker Hub](https://hub.docker.com/r/expm02/trojan-docker/tags) · [使用手册](https://github.com/EXP-Tools/trojan-docker/wiki) · [在线演示](https://exp-tools.github.io/trojan-docker/)
+
+[下载 compose.hub.yml](https://github.com/EXP-Tools/trojan-docker/releases/download/v1.2.0/compose.hub.yml) · [下载 .env.example](https://github.com/EXP-Tools/trojan-docker/releases/download/v1.2.0/default.env.example)
 
 ## 界面截图
 
